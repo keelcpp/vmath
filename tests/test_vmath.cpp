@@ -1,11 +1,34 @@
 #include "keel/array.h"
 #include "keel/format.h"
 #include "keel/math.h"
+#include "keel/static_array.h"
 #include "keel/vmath.h"
 
 namespace {
 
 using namespace keel;
+
+// Compile-time ContiguousIn / ContiguousOut concept verification
+static_assert(vmath::detail::ContiguousIn<Array<f64>&, f64>);
+static_assert(vmath::detail::ContiguousIn<const Array<f64>&, f64>);
+static_assert(vmath::detail::ContiguousIn<Array<f64>, f64>);
+static_assert(vmath::detail::ContiguousIn<ArrayRef<f64>, f64>);
+static_assert(vmath::detail::ContiguousIn<MutArrayRef<f64>, f64>);
+static_assert(vmath::detail::ContiguousIn<StaticArray<f64, 4>&, f64>);
+static_assert(vmath::detail::ContiguousIn<f64 (&)[4], f64>);
+static_assert(vmath::detail::ContiguousIn<const f64 (&)[4], f64>);
+
+static_assert(vmath::detail::ContiguousOut<Array<f64>&, f64>);
+static_assert(vmath::detail::ContiguousOut<StaticArray<f64, 4>&, f64>);
+static_assert(vmath::detail::ContiguousOut<MutArrayRef<f64>&, f64>);
+static_assert(vmath::detail::ContiguousOut<MutArrayRef<f64>, f64>);
+static_assert(vmath::detail::ContiguousOut<f64 (&)[4], f64>);
+
+static_assert(!vmath::detail::ContiguousOut<const Array<f64>&, f64>);
+static_assert(!vmath::detail::ContiguousOut<Array<f64>, f64>);
+static_assert(!vmath::detail::ContiguousOut<ArrayRef<f64>, f64>);
+static_assert(!vmath::detail::ContiguousOut<const f64 (&)[4], f64>);
+static_assert(!vmath::detail::ContiguousOut<f64*, f64>);
 
 i32 g_passed = 0;
 i32 g_failed = 0;
@@ -258,6 +281,50 @@ void test_complex_suite() {
     CHECK(vmath::all_imag_zero(zout));
     zout[kN - 1].im = as<T>(1);
     CHECK(!vmath::all_imag_zero(zout));
+
+    // Explicit template arguments on pointers & ranges
+    vmath::sin<Complex<T>>(zin.data(), zout.data(), kN);
+    vmath::sin<Complex<T>>(zin, zout);
+    vmath::abs<Complex<T>>(zin, mag);
+}
+
+template <typename T>
+void test_range_wrappers_suite() {
+    StaticArray<T, 8> sa_in{};
+    StaticArray<T, 8> sa_out{};
+    T c_in[8]{};
+    T c_out[8]{};
+    for (usize i = 0; i < 8; ++i) {
+        const T val = as<T>(0.25) * as<T>(i + 1);
+        sa_in[i] = val;
+        c_in[i] = val;
+    }
+
+    const T rtol = IsSame<T, f64> ? as<T>(1e-13) : as<T>(2e-5f);
+    const T atol = IsSame<T, f64> ? as<T>(1e-14) : as<T>(2e-6f);
+
+    vmath::sin(sa_in, sa_out);
+    vmath::sin<T>(c_in, c_out);
+    for (usize i = 0; i < 8; ++i) {
+        CHECK(near_rel_abs(sa_out[i], keel::sin(sa_in[i]), rtol, atol));
+        CHECK(near_rel_abs(c_out[i], keel::sin(c_in[i]), rtol, atol));
+    }
+
+    // Rvalue MutArrayRef slice destination + mixed scalar-vector wrappers
+    Array<T> buf;
+    buf.resize(16);
+    MutArrayRef<T> buf_view(buf);
+    vmath::pow_scalar(sa_in, as<T>(2), buf_view.slice(0, 8));
+    vmath::scalar_pow(as<T>(2), sa_in, buf_view.slice(8, 8));
+    for (usize i = 0; i < 8; ++i) {
+        CHECK(near_rel_abs(buf[i], sa_in[i] * sa_in[i], rtol, atol));
+        CHECK(near_rel_abs(buf[8 + i], keel::pow(as<T>(2), sa_in[i]), rtol, atol));
+    }
+
+    vmath::unary_affine(vmath::UnaryOp::Cos, sa_in, as<T>(2), as<T>(-0.5), sa_out);
+    for (usize i = 0; i < 8; ++i) {
+        CHECK(near_rel_abs(sa_out[i], keel::cos(sa_in[i] * as<T>(2) - as<T>(0.5)), rtol, atol));
+    }
 }
 
 } // namespace
@@ -269,6 +336,8 @@ int main() {
     test_exp_log_and_fused_suite<f64>();
     test_complex_suite<f32>();
     test_complex_suite<f64>();
+    test_range_wrappers_suite<f32>();
+    test_range_wrappers_suite<f64>();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);

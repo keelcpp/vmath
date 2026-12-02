@@ -283,30 +283,24 @@ bool TryFusedUnaryDispatch(UnaryOp op, const T* x, T p0, T p1, T* out, usize n,
     }
 }
 
-void FusedAffineF32(UnaryOp op, const f32* x, f32 s, f32 o, f32* out, usize n) {
-    FusedUnaryDispatch<f32, false>(op, x, s, o, out, n);
-}
-void FusedAffineF64(UnaryOp op, const f64* x, f64 s, f64 o, f64* out, usize n) {
-    FusedUnaryDispatch<f64, false>(op, x, s, o, out, n);
-}
-void FusedShiftDivF32(UnaryOp op, const f32* x, f32 sub, f32 div, f32* out, usize n) {
-    FusedUnaryDispatch<f32, true>(op, x, sub, div, out, n);
-}
-void FusedShiftDivF64(UnaryOp op, const f64* x, f64 sub, f64 div, f64* out, usize n) {
-    FusedUnaryDispatch<f64, true>(op, x, sub, div, out, n);
+template <typename T>
+void FusedAffineImpl(UnaryOp op, const T* x, T s, T o, T* out, usize n) {
+    FusedUnaryDispatch<T, false>(op, x, s, o, out, n);
 }
 
-bool TryFusedAffineF32(UnaryOp op, const f32* x, f32 s, f32 o, f32* out, usize n, const Atomic<bool>& ab) {
-    return TryFusedUnaryDispatch<f32, false>(op, x, s, o, out, n, ab);
+template <typename T>
+void FusedShiftDivImpl(UnaryOp op, const T* x, T sub, T div, T* out, usize n) {
+    FusedUnaryDispatch<T, true>(op, x, sub, div, out, n);
 }
-bool TryFusedAffineF64(UnaryOp op, const f64* x, f64 s, f64 o, f64* out, usize n, const Atomic<bool>& ab) {
-    return TryFusedUnaryDispatch<f64, false>(op, x, s, o, out, n, ab);
+
+template <typename T>
+bool TryFusedAffineImpl(UnaryOp op, const T* x, T s, T o, T* out, usize n, const Atomic<bool>& ab) {
+    return TryFusedUnaryDispatch<T, false>(op, x, s, o, out, n, ab);
 }
-bool TryFusedShiftDivF32(UnaryOp op, const f32* x, f32 sub, f32 div, f32* out, usize n, const Atomic<bool>& ab) {
-    return TryFusedUnaryDispatch<f32, true>(op, x, sub, div, out, n, ab);
-}
-bool TryFusedShiftDivF64(UnaryOp op, const f64* x, f64 sub, f64 div, f64* out, usize n, const Atomic<bool>& ab) {
-    return TryFusedUnaryDispatch<f64, true>(op, x, sub, div, out, n, ab);
+
+template <typename T>
+bool TryFusedShiftDivImpl(UnaryOp op, const T* x, T sub, T div, T* out, usize n, const Atomic<bool>& ab) {
+    return TryFusedUnaryDispatch<T, true>(op, x, sub, div, out, n, ab);
 }
 
 } // namespace HWY_NAMESPACE
@@ -347,86 +341,62 @@ inline u32 max_workers_for_unary_op(UnaryOp op) noexcept {
 
 } // namespace
 
-HWY_EXPORT(FusedAffineF32);
-HWY_EXPORT(FusedAffineF64);
-HWY_EXPORT(FusedShiftDivF32);
-HWY_EXPORT(FusedShiftDivF64);
-HWY_EXPORT(TryFusedAffineF32);
-HWY_EXPORT(TryFusedAffineF64);
-HWY_EXPORT(TryFusedShiftDivF32);
-HWY_EXPORT(TryFusedShiftDivF64);
-
-void unary_affine(UnaryOp op, const f32* x, f32 scale, f32 offset, f32* out, usize n) noexcept {
+template <RealScalar T>
+void unary_affine(UnaryOp op, const T* x, ScalarOf<T> scale, ScalarOf<T> offset, T* out, usize n) noexcept {
+    HWY_EXPORT_T(FusedAffineTable, FusedAffineImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(FusedAffineTable);
     detail::parallel_run(n, threshold_for_unary_op(op), [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(FusedAffineF32)(op, x + s, scale, offset, out + s, e - s);
+        kernel(op, x + s, scale, offset, out + s, e - s);
     }, max_workers_for_unary_op(op));
 }
 
-void unary_affine(UnaryOp op, const f64* x, f64 scale, f64 offset, f64* out, usize n) noexcept {
+template <RealScalar T>
+void unary_shift_div(UnaryOp op, const T* x, ScalarOf<T> sub, ScalarOf<T> div, T* out, usize n) noexcept {
+    HWY_EXPORT_T(FusedShiftDivTable, FusedShiftDivImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(FusedShiftDivTable);
     detail::parallel_run(n, threshold_for_unary_op(op), [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(FusedAffineF64)(op, x + s, scale, offset, out + s, e - s);
+        kernel(op, x + s, sub, div, out + s, e - s);
     }, max_workers_for_unary_op(op));
 }
 
-void unary_shift_div(UnaryOp op, const f32* x, f32 sub, f32 div, f32* out, usize n) noexcept {
-    detail::parallel_run(n, threshold_for_unary_op(op), [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(FusedShiftDivF32)(op, x + s, sub, div, out + s, e - s);
-    }, max_workers_for_unary_op(op));
-}
-
-void unary_shift_div(UnaryOp op, const f64* x, f64 sub, f64 div, f64* out, usize n) noexcept {
-    detail::parallel_run(n, threshold_for_unary_op(op), [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(FusedShiftDivF64)(op, x + s, sub, div, out + s, e - s);
-    }, max_workers_for_unary_op(op));
-}
-
-bool try_unary_affine(UnaryOp op, const f32* x, f32 scale, f32 offset, f32* out, usize n) noexcept {
+template <RealScalar T>
+bool try_unary_affine(UnaryOp op, const T* x, ScalarOf<T> scale, ScalarOf<T> offset, T* out, usize n) noexcept {
     if (n == 0) return true;
+    HWY_EXPORT_T(TryFusedAffineTable, TryFusedAffineImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(TryFusedAffineTable);
     Atomic<bool> aborted{false};
     detail::parallel_run(n, threshold_for_unary_op(op), [&](usize s, usize e) {
         if (aborted.load(MemoryOrder::Relaxed)) return;
-        if (!HWY_DYNAMIC_DISPATCH(TryFusedAffineF32)(op, x + s, scale, offset, out + s, e - s, aborted)) {
+        if (!kernel(op, x + s, scale, offset, out + s, e - s, aborted)) {
             aborted.store(true, MemoryOrder::Relaxed);
         }
     }, max_workers_for_unary_op(op));
     return !aborted.load(MemoryOrder::Relaxed);
 }
 
-bool try_unary_affine(UnaryOp op, const f64* x, f64 scale, f64 offset, f64* out, usize n) noexcept {
+template <RealScalar T>
+bool try_unary_shift_div(UnaryOp op, const T* x, ScalarOf<T> sub, ScalarOf<T> div, T* out, usize n) noexcept {
     if (n == 0) return true;
+    HWY_EXPORT_T(TryFusedShiftDivTable, TryFusedShiftDivImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(TryFusedShiftDivTable);
     Atomic<bool> aborted{false};
     detail::parallel_run(n, threshold_for_unary_op(op), [&](usize s, usize e) {
         if (aborted.load(MemoryOrder::Relaxed)) return;
-        if (!HWY_DYNAMIC_DISPATCH(TryFusedAffineF64)(op, x + s, scale, offset, out + s, e - s, aborted)) {
+        if (!kernel(op, x + s, sub, div, out + s, e - s, aborted)) {
             aborted.store(true, MemoryOrder::Relaxed);
         }
     }, max_workers_for_unary_op(op));
     return !aborted.load(MemoryOrder::Relaxed);
 }
 
-bool try_unary_shift_div(UnaryOp op, const f32* x, f32 sub, f32 div, f32* out, usize n) noexcept {
-    if (n == 0) return true;
-    Atomic<bool> aborted{false};
-    detail::parallel_run(n, threshold_for_unary_op(op), [&](usize s, usize e) {
-        if (aborted.load(MemoryOrder::Relaxed)) return;
-        if (!HWY_DYNAMIC_DISPATCH(TryFusedShiftDivF32)(op, x + s, sub, div, out + s, e - s, aborted)) {
-            aborted.store(true, MemoryOrder::Relaxed);
-        }
-    }, max_workers_for_unary_op(op));
-    return !aborted.load(MemoryOrder::Relaxed);
-}
-
-bool try_unary_shift_div(UnaryOp op, const f64* x, f64 sub, f64 div, f64* out, usize n) noexcept {
-    if (n == 0) return true;
-    Atomic<bool> aborted{false};
-    detail::parallel_run(n, threshold_for_unary_op(op), [&](usize s, usize e) {
-        if (aborted.load(MemoryOrder::Relaxed)) return;
-        if (!HWY_DYNAMIC_DISPATCH(TryFusedShiftDivF64)(op, x + s, sub, div, out + s, e - s, aborted)) {
-            aborted.store(true, MemoryOrder::Relaxed);
-        }
-    }, max_workers_for_unary_op(op));
-    return !aborted.load(MemoryOrder::Relaxed);
-}
+template void unary_affine<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
+template void unary_affine<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
+template void unary_shift_div<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
+template void unary_shift_div<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
+template bool try_unary_affine<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
+template bool try_unary_affine<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
+template bool try_unary_shift_div<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
+template bool try_unary_shift_div<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
 
 } // namespace keel::vmath
 

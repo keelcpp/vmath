@@ -13,8 +13,9 @@ namespace HWY_NAMESPACE {
 namespace hn = hwy::HWY_NAMESPACE;
 
 // sin(x + i*y) = sin(x)*cosh(y) + i * cos(x)*sinh(y)
-template <typename T>
-void ComplexSinImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
+template <ComplexScalar C>
+void ComplexSinImpl(const C* in, C* out, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -41,8 +42,9 @@ void ComplexSinImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
 }
 
 // cos(x + i*y) = cos(x)*cosh(y) - i * sin(x)*sinh(y)
-template <typename T>
-void ComplexCosImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
+template <ComplexScalar C>
+void ComplexCosImpl(const C* in, C* out, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -69,8 +71,9 @@ void ComplexCosImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
 }
 
 // exp(x + i*y) = exp(x) * (cos(y) + i * sin(y)), preserving exact 0 imag when y == 0.
-template <typename T>
-void ComplexExpImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
+template <ComplexScalar C>
+void ComplexExpImpl(const C* in, C* out, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -98,8 +101,9 @@ void ComplexExpImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
     }
 }
 
-template <typename T>
-void ComplexSinhImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
+template <ComplexScalar C>
+void ComplexSinhImpl(const C* in, C* out, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -125,8 +129,9 @@ void ComplexSinhImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
     }
 }
 
-template <typename T>
-void ComplexCoshImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
+template <ComplexScalar C>
+void ComplexCoshImpl(const C* in, C* out, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -152,8 +157,9 @@ void ComplexCoshImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
     }
 }
 
-template <typename T>
-void ComplexConjImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
+template <ComplexScalar C>
+void ComplexConjImpl(const C* in, C* out, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -169,8 +175,9 @@ void ComplexConjImpl(const Complex<T>* in, Complex<T>* out, usize n) noexcept {
     }
 }
 
-template <typename T>
-void ComplexAbsImpl(const Complex<T>* in, T* out, usize n) noexcept {
+template <ComplexScalar C>
+void ComplexAbsImpl(const C* in, RealOf<C>* out, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -185,8 +192,9 @@ void ComplexAbsImpl(const Complex<T>* in, T* out, usize n) noexcept {
     }
 }
 
-template <typename T>
-void ComplexArgImpl(const Complex<T>* in, T* out, usize n) noexcept {
+template <ComplexScalar C>
+void ComplexArgImpl(const C* in, RealOf<C>* out, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -201,8 +209,9 @@ void ComplexArgImpl(const Complex<T>* in, T* out, usize n) noexcept {
     }
 }
 
-template <typename T>
-bool AllImagZeroImpl(const Complex<T>* in, usize n) noexcept {
+template <ComplexScalar C>
+bool AllImagZeroImpl(const C* in, usize n) {
+    using T = RealOf<C>;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const T* src = reinterpret_cast<const T*>(in);
@@ -224,8 +233,8 @@ bool AllImagZeroImpl(const Complex<T>* in, usize n) noexcept {
     return true;
 }
 
-template <typename T>
-void Pol2CartImpl(const T* theta, const T* rho, T* out_x, T* out_y, usize n) noexcept {
+template <RealScalar T>
+void Pol2CartImpl(const T* theta, const T* rho, T* out_x, T* out_y, usize n) {
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;
@@ -238,15 +247,16 @@ void Pol2CartImpl(const T* theta, const T* rho, T* out_x, T* out_y, usize n) noe
         hn::StoreU(hn::Mul(vr, vs), d, out_y + i);
     }
     for (; i < n; ++i) {
-        T s = as<T>(0), c = as<T>(0);
+        T s = as<T>(0);
+        T c = as<T>(0);
         keel::sincos(theta[i], s, c);
         out_x[i] = rho[i] * c;
         out_y[i] = rho[i] * s;
     }
 }
 
-template <typename T>
-void Cart2PolImpl(const T* x, const T* y, T* out_theta, T* out_rho, usize n) noexcept {
+template <RealScalar T>
+void Cart2PolImpl(const T* x, const T* y, T* out_theta, T* out_rho, usize n) {
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;
@@ -262,29 +272,6 @@ void Cart2PolImpl(const T* x, const T* y, T* out_theta, T* out_rho, usize n) noe
     }
 }
 
-void ComplexSinC32(const c32* in, c32* out, usize n) { ComplexSinImpl<f32>(in, out, n); }
-void ComplexSinC64(const c64* in, c64* out, usize n) { ComplexSinImpl<f64>(in, out, n); }
-void ComplexCosC32(const c32* in, c32* out, usize n) { ComplexCosImpl<f32>(in, out, n); }
-void ComplexCosC64(const c64* in, c64* out, usize n) { ComplexCosImpl<f64>(in, out, n); }
-void ComplexExpC32(const c32* in, c32* out, usize n) { ComplexExpImpl<f32>(in, out, n); }
-void ComplexExpC64(const c64* in, c64* out, usize n) { ComplexExpImpl<f64>(in, out, n); }
-void ComplexSinhC32(const c32* in, c32* out, usize n) { ComplexSinhImpl<f32>(in, out, n); }
-void ComplexSinhC64(const c64* in, c64* out, usize n) { ComplexSinhImpl<f64>(in, out, n); }
-void ComplexCoshC32(const c32* in, c32* out, usize n) { ComplexCoshImpl<f32>(in, out, n); }
-void ComplexCoshC64(const c64* in, c64* out, usize n) { ComplexCoshImpl<f64>(in, out, n); }
-void ComplexConjC32(const c32* in, c32* out, usize n) { ComplexConjImpl<f32>(in, out, n); }
-void ComplexConjC64(const c64* in, c64* out, usize n) { ComplexConjImpl<f64>(in, out, n); }
-void ComplexAbsC32(const c32* in, f32* out, usize n) { ComplexAbsImpl<f32>(in, out, n); }
-void ComplexAbsC64(const c64* in, f64* out, usize n) { ComplexAbsImpl<f64>(in, out, n); }
-void ComplexArgC32(const c32* in, f32* out, usize n) { ComplexArgImpl<f32>(in, out, n); }
-void ComplexArgC64(const c64* in, f64* out, usize n) { ComplexArgImpl<f64>(in, out, n); }
-bool AllImagZeroC32(const c32* in, usize n) { return AllImagZeroImpl<f32>(in, n); }
-bool AllImagZeroC64(const c64* in, usize n) { return AllImagZeroImpl<f64>(in, n); }
-void Pol2CartF32(const f32* t, const f32* r, f32* x, f32* y, usize n) { Pol2CartImpl<f32>(t, r, x, y, n); }
-void Pol2CartF64(const f64* t, const f64* r, f64* x, f64* y, usize n) { Pol2CartImpl<f64>(t, r, x, y, n); }
-void Cart2PolF32(const f32* x, const f32* y, f32* t, f32* r, usize n) { Cart2PolImpl<f32>(x, y, t, r, n); }
-void Cart2PolF64(const f64* x, const f64* y, f64* t, f64* r, usize n) { Cart2PolImpl<f64>(x, y, t, r, n); }
-
 } // namespace HWY_NAMESPACE
 } // namespace keel::vmath
 HWY_AFTER_NAMESPACE();
@@ -293,92 +280,118 @@ HWY_AFTER_NAMESPACE();
 
 namespace keel::vmath {
 
-#define VMATH_EXPORT_COMPLEX_UNARY(PubName, Sym, Thr)                                 \
-    HWY_EXPORT(Sym##C32);                                                             \
-    HWY_EXPORT(Sym##C64);                                                             \
-    void PubName(const c32* in, c32* out, usize n) noexcept {                         \
-        detail::parallel_run(n, Thr, [=](usize s, usize e) {                          \
-            HWY_DYNAMIC_DISPATCH(Sym##C32)(in + s, out + s, e - s);                   \
-        });                                                                           \
-    }                                                                                 \
-    void PubName(const c64* in, c64* out, usize n) noexcept {                         \
-        detail::parallel_run(n, Thr, [=](usize s, usize e) {                          \
-            HWY_DYNAMIC_DISPATCH(Sym##C64)(in + s, out + s, e - s);                   \
-        });                                                                           \
-    }
+namespace {
 
-VMATH_EXPORT_COMPLEX_UNARY(sin,  ComplexSin,  detail::kTranscendentalThreshold)
-VMATH_EXPORT_COMPLEX_UNARY(cos,  ComplexCos,  detail::kTranscendentalThreshold)
-VMATH_EXPORT_COMPLEX_UNARY(exp,  ComplexExp,  detail::kTranscendentalThreshold)
-VMATH_EXPORT_COMPLEX_UNARY(sinh, ComplexSinh, detail::kTranscendentalThreshold)
-VMATH_EXPORT_COMPLEX_UNARY(cosh, ComplexCosh, detail::kTranscendentalThreshold)
-VMATH_EXPORT_COMPLEX_UNARY(conj, ComplexConj, detail::kCheapThreshold)
-
-#undef VMATH_EXPORT_COMPLEX_UNARY
-
-HWY_EXPORT(ComplexAbsC32);
-HWY_EXPORT(ComplexAbsC64);
-HWY_EXPORT(ComplexArgC32);
-HWY_EXPORT(ComplexArgC64);
-HWY_EXPORT(AllImagZeroC32);
-HWY_EXPORT(AllImagZeroC64);
-HWY_EXPORT(Pol2CartF32);
-HWY_EXPORT(Pol2CartF64);
-HWY_EXPORT(Cart2PolF32);
-HWY_EXPORT(Cart2PolF64);
-
-void abs(const c32* in, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ComplexAbsC32)(in + s, out + s, e - s);
-    });
-}
-void abs(const c64* in, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ComplexAbsC64)(in + s, out + s, e - s);
+template <typename C>
+inline void dispatch_complex_unary(const C* in, C* out, usize n, usize thr, void (*kernel)(const C*, C*, usize)) noexcept {
+    detail::parallel_run(n, thr, [=](usize s, usize e) {
+        kernel(in + s, out + s, e - s);
     });
 }
 
-void arg(const c32* in, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ComplexArgC32)(in + s, out + s, e - s);
-    });
+} // namespace
+
+template <ComplexScalar C>
+void sin(const C* in, C* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexSinTable, ComplexSinImpl<C>);
+    dispatch_complex_unary(in, out, n, detail::kTranscendentalThreshold, HWY_DYNAMIC_POINTER_T(ComplexSinTable));
 }
-void arg(const c64* in, f64* out, usize n) noexcept {
+
+template <ComplexScalar C>
+void cos(const C* in, C* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexCosTable, ComplexCosImpl<C>);
+    dispatch_complex_unary(in, out, n, detail::kTranscendentalThreshold, HWY_DYNAMIC_POINTER_T(ComplexCosTable));
+}
+
+template <ComplexScalar C>
+void exp(const C* in, C* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexExpTable, ComplexExpImpl<C>);
+    dispatch_complex_unary(in, out, n, detail::kTranscendentalThreshold, HWY_DYNAMIC_POINTER_T(ComplexExpTable));
+}
+
+template <ComplexScalar C>
+void sinh(const C* in, C* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexSinhTable, ComplexSinhImpl<C>);
+    dispatch_complex_unary(in, out, n, detail::kTranscendentalThreshold, HWY_DYNAMIC_POINTER_T(ComplexSinhTable));
+}
+
+template <ComplexScalar C>
+void cosh(const C* in, C* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexCoshTable, ComplexCoshImpl<C>);
+    dispatch_complex_unary(in, out, n, detail::kTranscendentalThreshold, HWY_DYNAMIC_POINTER_T(ComplexCoshTable));
+}
+
+template <ComplexScalar C>
+void conj(const C* in, C* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexConjTable, ComplexConjImpl<C>);
+    dispatch_complex_unary(in, out, n, detail::kCheapThreshold, HWY_DYNAMIC_POINTER_T(ComplexConjTable));
+}
+
+template <ComplexScalar C>
+void abs(const C* in, RealOf<C>* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexAbsTable, ComplexAbsImpl<C>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(ComplexAbsTable);
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ComplexArgC64)(in + s, out + s, e - s);
+        kernel(in + s, out + s, e - s);
     });
 }
 
-bool all_imag_zero(const c32* in, usize n) noexcept {
+template <ComplexScalar C>
+void arg(const C* in, RealOf<C>* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexArgTable, ComplexArgImpl<C>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(ComplexArgTable);
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        kernel(in + s, out + s, e - s);
+    });
+}
+
+template <ComplexScalar C>
+bool all_imag_zero(const C* in, usize n) noexcept {
     if (n == 0) return true;
-    return HWY_DYNAMIC_DISPATCH(AllImagZeroC32)(in, n);
-}
-bool all_imag_zero(const c64* in, usize n) noexcept {
-    if (n == 0) return true;
-    return HWY_DYNAMIC_DISPATCH(AllImagZeroC64)(in, n);
+    HWY_EXPORT_T(AllImagZeroTable, AllImagZeroImpl<C>);
+    return HWY_DYNAMIC_DISPATCH_T(AllImagZeroTable)(in, n);
 }
 
-void pol2cart(const f32* theta, const f32* rho, f32* out_x, f32* out_y, usize n) noexcept {
+template <RealScalar T>
+void pol2cart(const T* theta, const T* rho, T* out_x, T* out_y, usize n) noexcept {
+    HWY_EXPORT_T(Pol2CartTable, Pol2CartImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(Pol2CartTable);
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(Pol2CartF32)(theta + s, rho + s, out_x + s, out_y + s, e - s);
-    });
-}
-void pol2cart(const f64* theta, const f64* rho, f64* out_x, f64* out_y, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(Pol2CartF64)(theta + s, rho + s, out_x + s, out_y + s, e - s);
+        kernel(theta + s, rho + s, out_x + s, out_y + s, e - s);
     });
 }
 
-void cart2pol(const f32* x, const f32* y, f32* out_theta, f32* out_rho, usize n) noexcept {
+template <RealScalar T>
+void cart2pol(const T* x, const T* y, T* out_theta, T* out_rho, usize n) noexcept {
+    HWY_EXPORT_T(Cart2PolTable, Cart2PolImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(Cart2PolTable);
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(Cart2PolF32)(x + s, y + s, out_theta + s, out_rho + s, e - s);
+        kernel(x + s, y + s, out_theta + s, out_rho + s, e - s);
     });
 }
-void cart2pol(const f64* x, const f64* y, f64* out_theta, f64* out_rho, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(Cart2PolF64)(x + s, y + s, out_theta + s, out_rho + s, e - s);
-    });
-}
+
+template void sin<c32>(const c32*, c32*, usize) noexcept;
+template void sin<c64>(const c64*, c64*, usize) noexcept;
+template void cos<c32>(const c32*, c32*, usize) noexcept;
+template void cos<c64>(const c64*, c64*, usize) noexcept;
+template void exp<c32>(const c32*, c32*, usize) noexcept;
+template void exp<c64>(const c64*, c64*, usize) noexcept;
+template void sinh<c32>(const c32*, c32*, usize) noexcept;
+template void sinh<c64>(const c64*, c64*, usize) noexcept;
+template void cosh<c32>(const c32*, c32*, usize) noexcept;
+template void cosh<c64>(const c64*, c64*, usize) noexcept;
+template void conj<c32>(const c32*, c32*, usize) noexcept;
+template void conj<c64>(const c64*, c64*, usize) noexcept;
+template void abs<c32>(const c32*, f32*, usize) noexcept;
+template void abs<c64>(const c64*, f64*, usize) noexcept;
+template void arg<c32>(const c32*, f32*, usize) noexcept;
+template void arg<c64>(const c64*, f64*, usize) noexcept;
+template bool all_imag_zero<c32>(const c32*, usize) noexcept;
+template bool all_imag_zero<c64>(const c64*, usize) noexcept;
+template void pol2cart<f32>(const f32*, const f32*, f32*, f32*, usize) noexcept;
+template void pol2cart<f64>(const f64*, const f64*, f64*, f64*, usize) noexcept;
+template void cart2pol<f32>(const f32*, const f32*, f32*, f32*, usize) noexcept;
+template void cart2pol<f64>(const f64*, const f64*, f64*, f64*, usize) noexcept;
 
 } // namespace keel::vmath
 

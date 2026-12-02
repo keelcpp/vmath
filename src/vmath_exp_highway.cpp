@@ -53,111 +53,106 @@ HWY_INLINE bool TryUnaryLoopE(const T* in, T* out, usize n, const Atomic<bool>& 
     return true;
 }
 
-// ── Hyperbolic ───────────────────────────────────────────────────────────────
-
 template <typename T>
-void SinhImpl(const T* in, T* out, usize n) noexcept {
+void SinhImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeSinhVec(d, v); },
                [](T v) { return keel::sinh(v); });
 }
 
 template <typename T>
-void CoshImpl(const T* in, T* out, usize n) noexcept {
+void CoshImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeCoshVec(d, v); },
                [](T v) { return keel::cosh(v); });
 }
 
 template <typename T>
-void TanhImpl(const T* in, T* out, usize n) noexcept {
+void TanhImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return hn::Tanh(d, v); },
                [](T v) { return keel::tanh(v); });
 }
 
 template <typename T>
-void AsinhImpl(const T* in, T* out, usize n) noexcept {
+void AsinhImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeAsinhVec(d, v); },
                [](T v) { return keel::asinh(v); });
 }
 
 template <typename T>
-void AcoshImpl(const T* in, T* out, usize n) noexcept {
+void AcoshImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeAcoshVec(d, v); },
                [](T v) { return keel::acosh(v); });
 }
 
 template <typename T>
-void AtanhImpl(const T* in, T* out, usize n) noexcept {
+void AtanhImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeAtanhVec(d, v); },
                [](T v) { return keel::atanh(v); });
 }
 
-// ── Exp / Log / Roots / Powers ───────────────────────────────────────────────
-
 template <typename T>
-void ExpImpl(const T* in, T* out, usize n) noexcept {
+void ExpImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeExpVec(d, v); },
                [](T v) { return keel::exp(v); });
 }
 
 template <typename T>
-void Exp2Impl(const T* in, T* out, usize n) noexcept {
+void Exp2Impl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return Exp2Vec(d, v); },
                [](T v) { return keel::exp2(v); });
 }
 
 template <typename T>
-void Expm1Impl(const T* in, T* out, usize n) noexcept {
+void Expm1Impl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeExpm1Vec(d, v); },
                [](T v) { return keel::expm1(v); });
 }
 
 template <typename T>
-void LogImpl(const T* in, T* out, usize n) noexcept {
+void LogImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeLogVec(d, v, [](auto td, auto tv) { return hn::Log(td, tv); }); },
                [](T v) { return keel::log(v); });
 }
 
 template <typename T>
-void Log2Impl(const T* in, T* out, usize n) noexcept {
+void Log2Impl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeLogVec(d, v, [](auto td, auto tv) { return hn::Log2(td, tv); }); },
                [](T v) { return keel::log2(v); });
 }
 
 template <typename T>
-void Log10Impl(const T* in, T* out, usize n) noexcept {
+void Log10Impl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeLogVec(d, v, [](auto td, auto tv) { return hn::Log10(td, tv); }); },
                [](T v) { return keel::log10(v); });
 }
 
 template <typename T>
-void Log1pImpl(const T* in, T* out, usize n) noexcept {
+void Log1pImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeLog1pVec(d, v); },
                [](T v) { return keel::log1p(v); });
 }
 
 template <typename T>
-void SqrtImpl(const T* in, T* out, usize n) noexcept {
+void SqrtImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto /*d*/, auto v) { return hn::Sqrt(v); },
                [](T v) { return keel::sqrt(v); });
 }
 
-// Pow for positive bases via Exp(b * Log(a)), falling back per block when a <= 0 or non-finite.
 template <typename T>
-void PowVVImpl(const T* a, const T* b, T* out, usize n) noexcept {
+void PowVVImpl(const T* a, const T* b, T* out, usize n) {
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const auto zero = hn::Zero(d);
@@ -179,7 +174,7 @@ void PowVVImpl(const T* a, const T* b, T* out, usize n) noexcept {
 }
 
 template <typename T>
-void PowVSImpl(const T* a, T b, T* out, usize n) noexcept {
+void PowVSImpl(const T* a, T b, T* out, usize n) {
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     if (b == as<T>(2)) {
@@ -232,7 +227,7 @@ void PowVSImpl(const T* a, T b, T* out, usize n) noexcept {
 }
 
 template <typename T>
-void PowSVImpl(T a, const T* b, T* out, usize n) noexcept {
+void PowSVImpl(T a, const T* b, T* out, usize n) {
     if (a > as<T>(0) && keel::is_finite(a)) {
         const hn::ScalableTag<T> d;
         const usize lanes = hn::Lanes(d);
@@ -254,10 +249,8 @@ void PowSVImpl(T a, const T* b, T* out, usize n) noexcept {
     }
 }
 
-// ── Magnitude, Sign, Rounding, Modulo & Wrapping ─────────────────────────────
-
 template <typename T>
-void AbsImpl(const T* in, T* out, usize n) noexcept {
+void AbsImpl(const T* in, T* out, usize n) {
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;
@@ -276,42 +269,40 @@ void AbsImpl(const T* in, T* out, usize n) noexcept {
 }
 
 template <typename T>
-void SignImpl(const T* in, T* out, usize n) noexcept {
+void SignImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SignVec(d, v); },
                [](T v) { return detail::sign_scalar(v); });
 }
 
 template <typename T>
-void CeilImpl(const T* in, T* out, usize n) noexcept {
+void CeilImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto /*d*/, auto v) { return hn::Ceil(v); },
                [](T v) { return keel::ceil(v); });
 }
 
 template <typename T>
-void FloorImpl(const T* in, T* out, usize n) noexcept {
+void FloorImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto /*d*/, auto v) { return hn::Floor(v); },
                [](T v) { return keel::floor(v); });
 }
 
 template <typename T>
-void TruncImpl(const T* in, T* out, usize n) noexcept {
+void TruncImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto /*d*/, auto v) { return hn::Trunc(v); },
                [](T v) { return keel::trunc(v); });
 }
 
 template <typename T>
-void RoundImpl(const T* in, T* out, usize n) noexcept {
-    // Match MATLAB's Trunc(v + CopySign(0.5, v)) on normal inputs, with integer guard >= 2^mantissa.
+void RoundImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return RoundHalfAwayVec(d, v); },
                [](T v) { return keel::round(v); });
 }
 
-// Separate mul/sub (no FMA) to stay bit-identical with scalar `(b != 0) ? a - floor(a/b)*b : a`.
 template <class D, class V>
 HWY_INLINE V ModFastVec(D d, V va, V vb) noexcept {
     const auto q = hn::Floor(hn::Div(va, vb));
@@ -320,7 +311,7 @@ HWY_INLINE V ModFastVec(D d, V va, V vb) noexcept {
 }
 
 template <typename T>
-void ModVVImpl(const T* a, const T* b, T* out, usize n) noexcept {
+void ModVVImpl(const T* a, const T* b, T* out, usize n) {
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;
@@ -333,7 +324,7 @@ void ModVVImpl(const T* a, const T* b, T* out, usize n) noexcept {
 }
 
 template <typename T>
-void ModVSImpl(const T* a, T m, T* out, usize n) noexcept {
+void ModVSImpl(const T* a, T m, T* out, usize n) {
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const auto vm = hn::Set(d, m);
@@ -347,7 +338,7 @@ void ModVSImpl(const T* a, T m, T* out, usize n) noexcept {
 }
 
 template <typename T>
-void ModSVImpl(T a, const T* b, T* out, usize n) noexcept {
+void ModSVImpl(T a, const T* b, T* out, usize n) {
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const auto va = hn::Set(d, a);
@@ -361,14 +352,14 @@ void ModSVImpl(T a, const T* b, T* out, usize n) noexcept {
 }
 
 template <typename T>
-void DegToRadImpl(const T* in, T* out, usize n) noexcept {
+void DegToRadImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return hn::Mul(v, hn::Set(d, SimdMathConsts<T>::kDeg2Rad)); },
                [](T v) { return keel::deg_to_rad(v); });
 }
 
 template <typename T>
-void RadToDegImpl(const T* in, T* out, usize n) noexcept {
+void RadToDegImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return hn::Mul(v, hn::Set(d, SimdMathConsts<T>::kRad2Deg)); },
                [](T v) { return keel::rad_to_deg(v); });
@@ -393,37 +384,35 @@ HWY_INLINE V WrapSymVec(D d, V v, hn::TFromD<D> half_s, hn::TFromD<D> period_s) 
 }
 
 template <typename T>
-void WrapToPiImpl(const T* in, T* out, usize n) noexcept {
+void WrapToPiImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return WrapSymVec(d, v, pi<T>, tau<T>); },
                [](T v) { return keel::wrap_to_pi(v); });
 }
 
 template <typename T>
-void WrapTo2PiImpl(const T* in, T* out, usize n) noexcept {
+void WrapTo2PiImpl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return WrapUpperVec(d, v, tau<T>); },
                [](T v) { return keel::wrap_to_2pi(v); });
 }
 
 template <typename T>
-void WrapTo180Impl(const T* in, T* out, usize n) noexcept {
+void WrapTo180Impl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return WrapSymVec(d, v, as<T>(180), as<T>(360)); },
                [](T v) { return keel::wrap_to_180(v); });
 }
 
 template <typename T>
-void WrapTo360Impl(const T* in, T* out, usize n) noexcept {
+void WrapTo360Impl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return WrapUpperVec(d, v, as<T>(360)); },
                [](T v) { return keel::wrap_to_360(v); });
 }
 
-// ── Domain-Checked Exp/Log/Hyp/Sqrt Kernels ──────────────────────────────────
-
 template <typename T>
-bool TryAtanhImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noexcept {
+bool TryAtanhImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
     return TryUnaryLoopE(
         in, out, n, aborted,
         [](auto d, auto v) { return hn::Gt(hn::Abs(v), hn::Set(d, as<T>(1))); },
@@ -433,7 +422,7 @@ bool TryAtanhImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noe
 }
 
 template <typename T>
-bool TryAcoshImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noexcept {
+bool TryAcoshImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
     return TryUnaryLoopE(
         in, out, n, aborted,
         [](auto d, auto v) { return hn::Lt(v, hn::Set(d, as<T>(1))); },
@@ -443,7 +432,7 @@ bool TryAcoshImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noe
 }
 
 template <typename T>
-bool TrySqrtImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noexcept {
+bool TrySqrtImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
     return TryUnaryLoopE(
         in, out, n, aborted,
         [](auto d, auto v) { return hn::Lt(v, hn::Zero(d)); },
@@ -453,7 +442,7 @@ bool TrySqrtImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noex
 }
 
 template <typename T>
-bool TryLogImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noexcept {
+bool TryLogImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
     return TryUnaryLoopE(
         in, out, n, aborted,
         [](auto d, auto v) { return hn::Lt(v, hn::Zero(d)); },
@@ -463,7 +452,7 @@ bool TryLogImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noexc
 }
 
 template <typename T>
-bool TryLog2Impl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noexcept {
+bool TryLog2Impl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
     return TryUnaryLoopE(
         in, out, n, aborted,
         [](auto d, auto v) { return hn::Lt(v, hn::Zero(d)); },
@@ -473,7 +462,7 @@ bool TryLog2Impl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noex
 }
 
 template <typename T>
-bool TryLog10Impl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noexcept {
+bool TryLog10Impl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
     return TryUnaryLoopE(
         in, out, n, aborted,
         [](auto d, auto v) { return hn::Lt(v, hn::Zero(d)); },
@@ -483,7 +472,7 @@ bool TryLog10Impl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noe
 }
 
 template <typename T>
-bool TryLog1pImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noexcept {
+bool TryLog1pImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
     return TryUnaryLoopE(
         in, out, n, aborted,
         [](auto d, auto v) { return hn::Lt(v, hn::Set(d, as<T>(-1))); },
@@ -491,69 +480,6 @@ bool TryLog1pImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) noe
         [](T v) { return detail::in_domain_ge_neg_one(v); },
         [](T v) { return keel::log1p(v); });
 }
-
-#define VMATH_WRAP_UNARY(Name)                                                        \
-    void Name##F32(const f32* in, f32* out, usize n) { Name##Impl<f32>(in, out, n); } \
-    void Name##F64(const f64* in, f64* out, usize n) { Name##Impl<f64>(in, out, n); }
-
-#define VMATH_WRAP_TRY(Name)                                                          \
-    bool Name##F32(const f32* in, f32* out, usize n, const Atomic<bool>& ab) { return Name##Impl<f32>(in, out, n, ab); } \
-    bool Name##F64(const f64* in, f64* out, usize n, const Atomic<bool>& ab) { return Name##Impl<f64>(in, out, n, ab); }
-
-VMATH_WRAP_UNARY(Sinh)
-VMATH_WRAP_UNARY(Cosh)
-VMATH_WRAP_UNARY(Tanh)
-VMATH_WRAP_UNARY(Asinh)
-VMATH_WRAP_UNARY(Acosh)
-VMATH_WRAP_UNARY(Atanh)
-
-VMATH_WRAP_UNARY(Exp)
-VMATH_WRAP_UNARY(Exp2)
-VMATH_WRAP_UNARY(Expm1)
-VMATH_WRAP_UNARY(Log)
-VMATH_WRAP_UNARY(Log2)
-VMATH_WRAP_UNARY(Log10)
-VMATH_WRAP_UNARY(Log1p)
-VMATH_WRAP_UNARY(Sqrt)
-
-void PowVVF32(const f32* a, const f32* b, f32* out, usize n) { PowVVImpl<f32>(a, b, out, n); }
-void PowVVF64(const f64* a, const f64* b, f64* out, usize n) { PowVVImpl<f64>(a, b, out, n); }
-void PowVSF32(const f32* a, f32 b, f32* out, usize n) { PowVSImpl<f32>(a, b, out, n); }
-void PowVSF64(const f64* a, f64 b, f64* out, usize n) { PowVSImpl<f64>(a, b, out, n); }
-void PowSVF32(f32 a, const f32* b, f32* out, usize n) { PowSVImpl<f32>(a, b, out, n); }
-void PowSVF64(f64 a, const f64* b, f64* out, usize n) { PowSVImpl<f64>(a, b, out, n); }
-
-VMATH_WRAP_UNARY(Abs)
-VMATH_WRAP_UNARY(Sign)
-VMATH_WRAP_UNARY(Ceil)
-VMATH_WRAP_UNARY(Floor)
-VMATH_WRAP_UNARY(Trunc)
-VMATH_WRAP_UNARY(Round)
-
-void ModVVF32(const f32* a, const f32* b, f32* out, usize n) { ModVVImpl<f32>(a, b, out, n); }
-void ModVVF64(const f64* a, const f64* b, f64* out, usize n) { ModVVImpl<f64>(a, b, out, n); }
-void ModVSF32(const f32* a, f32 m, f32* out, usize n) { ModVSImpl<f32>(a, m, out, n); }
-void ModVSF64(const f64* a, f64 m, f64* out, usize n) { ModVSImpl<f64>(a, m, out, n); }
-void ModSVF32(f32 a, const f32* b, f32* out, usize n) { ModSVImpl<f32>(a, b, out, n); }
-void ModSVF64(f64 a, const f64* b, f64* out, usize n) { ModSVImpl<f64>(a, b, out, n); }
-
-VMATH_WRAP_UNARY(DegToRad)
-VMATH_WRAP_UNARY(RadToDeg)
-VMATH_WRAP_UNARY(WrapToPi)
-VMATH_WRAP_UNARY(WrapTo2Pi)
-VMATH_WRAP_UNARY(WrapTo180)
-VMATH_WRAP_UNARY(WrapTo360)
-
-VMATH_WRAP_TRY(TryAtanh)
-VMATH_WRAP_TRY(TryAcosh)
-VMATH_WRAP_TRY(TrySqrt)
-VMATH_WRAP_TRY(TryLog)
-VMATH_WRAP_TRY(TryLog2)
-VMATH_WRAP_TRY(TryLog10)
-VMATH_WRAP_TRY(TryLog1p)
-
-#undef VMATH_WRAP_UNARY
-#undef VMATH_WRAP_TRY
 
 } // namespace HWY_NAMESPACE
 } // namespace keel::vmath
@@ -563,226 +489,410 @@ HWY_AFTER_NAMESPACE();
 
 namespace keel::vmath {
 
-#define VMATH_EXPORT_UNARY_TRANS(PubName, Sym)                                        \
-    HWY_EXPORT(Sym##F32);                                                             \
-    HWY_EXPORT(Sym##F64);                                                             \
-    void PubName(const f32* in, f32* out, usize n) noexcept {                         \
-        detail::parallel_run(n, detail::kTranscendentalThreshold,                     \
-                             [=](usize s, usize e) {                                  \
-                                 HWY_DYNAMIC_DISPATCH(Sym##F32)(in + s, out + s, e - s); \
-                             });                                                      \
-    }                                                                                 \
-    void PubName(const f64* in, f64* out, usize n) noexcept {                         \
-        detail::parallel_run(n, detail::kTranscendentalThreshold,                     \
-                             [=](usize s, usize e) {                                  \
-                                 HWY_DYNAMIC_DISPATCH(Sym##F64)(in + s, out + s, e - s); \
-                             });                                                      \
-    }
+namespace {
 
-#define VMATH_EXPORT_UNARY_CHEAP(PubName, Sym)                                        \
-    HWY_EXPORT(Sym##F32);                                                             \
-    HWY_EXPORT(Sym##F64);                                                             \
-    void PubName(const f32* in, f32* out, usize n) noexcept {                         \
-        detail::parallel_run(n, detail::kCheapThreshold,                              \
-                             [=](usize s, usize e) {                                  \
-                                 HWY_DYNAMIC_DISPATCH(Sym##F32)(in + s, out + s, e - s); \
-                             }, detail::kCheapMaxWorkers);                            \
-    }                                                                                 \
-    void PubName(const f64* in, f64* out, usize n) noexcept {                         \
-        detail::parallel_run(n, detail::kCheapThreshold,                              \
-                             [=](usize s, usize e) {                                  \
-                                 HWY_DYNAMIC_DISPATCH(Sym##F64)(in + s, out + s, e - s); \
-                             }, detail::kCheapMaxWorkers);                            \
-    }
+template <typename T>
+inline void dispatch_unary_trans_e(const T* in, T* out, usize n, void (*kernel)(const T*, T*, usize)) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        kernel(in + s, out + s, e - s);
+    });
+}
 
-#define VMATH_EXPORT_TRY(PubName, Sym)                                                \
-    HWY_EXPORT(Sym##F32);                                                             \
-    HWY_EXPORT(Sym##F64);                                                             \
-    bool PubName(const f32* in, f32* out, usize n) noexcept {                         \
-        if (n == 0) return true;                                                      \
-        Atomic<bool> aborted{false};                                                  \
-        detail::parallel_run(n, detail::kTranscendentalThreshold,                     \
-                             [&](usize s, usize e) {                                  \
-                                 if (aborted.load(MemoryOrder::Relaxed)) return;      \
-                                 if (!HWY_DYNAMIC_DISPATCH(Sym##F32)(in + s, out + s, e - s, aborted)) { \
-                                     aborted.store(true, MemoryOrder::Relaxed);       \
-                                 }                                                    \
-                             });                                                      \
-        return !aborted.load(MemoryOrder::Relaxed);                                   \
-    }                                                                                 \
-    bool PubName(const f64* in, f64* out, usize n) noexcept {                         \
-        if (n == 0) return true;                                                      \
-        Atomic<bool> aborted{false};                                                  \
-        detail::parallel_run(n, detail::kTranscendentalThreshold,                     \
-                             [&](usize s, usize e) {                                  \
-                                 if (aborted.load(MemoryOrder::Relaxed)) return;      \
-                                 if (!HWY_DYNAMIC_DISPATCH(Sym##F64)(in + s, out + s, e - s, aborted)) { \
-                                     aborted.store(true, MemoryOrder::Relaxed);       \
-                                 }                                                    \
-                             });                                                      \
-        return !aborted.load(MemoryOrder::Relaxed);                                   \
-    }
+template <typename T>
+inline void dispatch_unary_cheap_e(const T* in, T* out, usize n, void (*kernel)(const T*, T*, usize)) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        kernel(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
 
-VMATH_EXPORT_UNARY_TRANS(sinh,  Sinh)
-VMATH_EXPORT_UNARY_TRANS(cosh,  Cosh)
-VMATH_EXPORT_UNARY_TRANS(tanh,  Tanh)
-VMATH_EXPORT_UNARY_TRANS(asinh, Asinh)
-VMATH_EXPORT_UNARY_TRANS(acosh, Acosh)
-VMATH_EXPORT_UNARY_TRANS(atanh, Atanh)
+template <typename T>
+inline bool dispatch_try_e(
+    const T* in, T* out, usize n, bool (*kernel)(const T*, T*, usize, const Atomic<bool>&)) noexcept {
+    if (n == 0) return true;
+    Atomic<bool> aborted{false};
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [&](usize s, usize e) {
+        if (aborted.load(MemoryOrder::Relaxed)) return;
+        if (!kernel(in + s, out + s, e - s, aborted)) {
+            aborted.store(true, MemoryOrder::Relaxed);
+        }
+    });
+    return !aborted.load(MemoryOrder::Relaxed);
+}
 
-VMATH_EXPORT_UNARY_TRANS(exp,   Exp)
-VMATH_EXPORT_UNARY_TRANS(exp2,  Exp2)
-VMATH_EXPORT_UNARY_TRANS(expm1, Expm1)
-VMATH_EXPORT_UNARY_TRANS(log,   Log)
-VMATH_EXPORT_UNARY_TRANS(log2,  Log2)
-VMATH_EXPORT_UNARY_TRANS(log10, Log10)
-VMATH_EXPORT_UNARY_TRANS(log1p, Log1p)
-VMATH_EXPORT_UNARY_TRANS(sqrt,  Sqrt)
+} // namespace
 
-void cbrt(const f32* in, f32* out, usize n) noexcept {
+template <RealScalar T>
+void sinh(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(SinhTable, SinhImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(SinhTable));
+}
+
+template <RealScalar T>
+void cosh(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(CoshTable, CoshImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(CoshTable));
+}
+
+template <RealScalar T>
+void tanh(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TanhTable, TanhImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(TanhTable));
+}
+
+template <RealScalar T>
+void asinh(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(AsinhTable, AsinhImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(AsinhTable));
+}
+
+template <RealScalar T>
+void acosh(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(AcoshTable, AcoshImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(AcoshTable));
+}
+
+template <RealScalar T>
+void atanh(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(AtanhTable, AtanhImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(AtanhTable));
+}
+
+template <RealScalar T>
+void exp(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(ExpTable, ExpImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(ExpTable));
+}
+
+template <RealScalar T>
+void exp2(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(Exp2Table, Exp2Impl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(Exp2Table));
+}
+
+template <RealScalar T>
+void expm1(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(Expm1Table, Expm1Impl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(Expm1Table));
+}
+
+template <RealScalar T>
+void log(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(LogTable, LogImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(LogTable));
+}
+
+template <RealScalar T>
+void log2(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(Log2Table, Log2Impl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(Log2Table));
+}
+
+template <RealScalar T>
+void log10(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(Log10Table, Log10Impl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(Log10Table));
+}
+
+template <RealScalar T>
+void log1p(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(Log1pTable, Log1pImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(Log1pTable));
+}
+
+template <RealScalar T>
+void sqrt(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(SqrtTable, SqrtImpl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(SqrtTable));
+}
+
+template <RealScalar T>
+void cbrt(const T* in, T* out, usize n) noexcept {
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
         for (usize i = s; i < e; ++i) out[i] = keel::cbrt(in[i]);
     });
 }
 
-void cbrt(const f64* in, f64* out, usize n) noexcept {
+template <RealScalar T>
+void pow(const T* a, const T* b, T* out, usize n) noexcept {
+    HWY_EXPORT_T(PowVVTable, PowVVImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(PowVVTable);
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = keel::cbrt(in[i]);
+        kernel(a + s, b + s, out + s, e - s);
     });
 }
 
-HWY_EXPORT(PowVVF32);
-HWY_EXPORT(PowVVF64);
-HWY_EXPORT(PowVSF32);
-HWY_EXPORT(PowVSF64);
-HWY_EXPORT(PowSVF32);
-HWY_EXPORT(PowSVF64);
-
-void pow(const f32* a, const f32* b, f32* out, usize n) noexcept {
+template <RealScalar T>
+void pow_scalar(const T* a, ScalarOf<T> b, T* out, usize n) noexcept {
+    HWY_EXPORT_T(PowVSTable, PowVSImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(PowVSTable);
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(PowVVF32)(a + s, b + s, out + s, e - s);
-    });
-}
-void pow(const f64* a, const f64* b, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(PowVVF64)(a + s, b + s, out + s, e - s);
-    });
-}
-void pow_scalar(const f32* a, f32 b, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(PowVSF32)(a + s, b, out + s, e - s);
-    });
-}
-void pow_scalar(const f64* a, f64 b, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(PowVSF64)(a + s, b, out + s, e - s);
-    });
-}
-void scalar_pow(f32 a, const f32* b, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(PowSVF32)(a, b + s, out + s, e - s);
-    });
-}
-void scalar_pow(f64 a, const f64* b, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(PowSVF64)(a, b + s, out + s, e - s);
+        kernel(a + s, b, out + s, e - s);
     });
 }
 
-VMATH_EXPORT_UNARY_CHEAP(abs,   Abs)
-VMATH_EXPORT_UNARY_CHEAP(sign,  Sign)
-VMATH_EXPORT_UNARY_CHEAP(ceil,  Ceil)
-VMATH_EXPORT_UNARY_CHEAP(floor, Floor)
-VMATH_EXPORT_UNARY_CHEAP(trunc, Trunc)
-VMATH_EXPORT_UNARY_CHEAP(round, Round)
-
-HWY_EXPORT(ModVVF32);
-HWY_EXPORT(ModVVF64);
-HWY_EXPORT(ModVSF32);
-HWY_EXPORT(ModVSF64);
-HWY_EXPORT(ModSVF32);
-HWY_EXPORT(ModSVF64);
-
-void mod(const f32* a, const f32* b, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ModVVF32)(a + s, b + s, out + s, e - s);
-    }, detail::kCheapMaxWorkers);
-}
-void mod(const f64* a, const f64* b, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ModVVF64)(a + s, b + s, out + s, e - s);
-    }, detail::kCheapMaxWorkers);
-}
-void mod_scalar(const f32* a, f32 m, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ModVSF32)(a + s, m, out + s, e - s);
-    }, detail::kCheapMaxWorkers);
-}
-void mod_scalar(const f64* a, f64 m, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ModVSF64)(a + s, m, out + s, e - s);
-    }, detail::kCheapMaxWorkers);
-}
-void scalar_mod(f32 a, const f32* b, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ModSVF32)(a, b + s, out + s, e - s);
-    }, detail::kCheapMaxWorkers);
-}
-void scalar_mod(f64 a, const f64* b, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
-        HWY_DYNAMIC_DISPATCH(ModSVF64)(a, b + s, out + s, e - s);
-    }, detail::kCheapMaxWorkers);
+template <RealScalar T>
+void scalar_pow(ScalarOf<T> a, const T* b, T* out, usize n) noexcept {
+    HWY_EXPORT_T(PowSVTable, PowSVImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(PowSVTable);
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        kernel(a, b + s, out + s, e - s);
+    });
 }
 
-void rem(const f32* a, const f32* b, f32* out, usize n) noexcept {
+template <RealScalar T>
+void abs(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(AbsTable, AbsImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(AbsTable));
+}
+
+template <RealScalar T>
+void sign(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(SignTable, SignImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(SignTable));
+}
+
+template <RealScalar T>
+void ceil(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(CeilTable, CeilImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(CeilTable));
+}
+
+template <RealScalar T>
+void floor(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(FloorTable, FloorImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(FloorTable));
+}
+
+template <RealScalar T>
+void trunc(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TruncTable, TruncImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(TruncTable));
+}
+
+template <RealScalar T>
+void round(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(RoundTable, RoundImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(RoundTable));
+}
+
+template <RealScalar T>
+void mod(const T* a, const T* b, T* out, usize n) noexcept {
+    HWY_EXPORT_T(ModVVTable, ModVVImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(ModVVTable);
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        kernel(a + s, b + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void mod_scalar(const T* a, ScalarOf<T> m, T* out, usize n) noexcept {
+    HWY_EXPORT_T(ModVSTable, ModVSImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(ModVSTable);
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        kernel(a + s, m, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void scalar_mod(ScalarOf<T> a, const T* b, T* out, usize n) noexcept {
+    HWY_EXPORT_T(ModSVTable, ModSVImpl<T>);
+    const auto kernel = HWY_DYNAMIC_POINTER_T(ModSVTable);
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        kernel(a, b + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void rem(const T* a, const T* b, T* out, usize n) noexcept {
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
         for (usize i = s; i < e; ++i) out[i] = detail::rem_scalar_op(a[i], b[i]);
     });
 }
-void rem(const f64* a, const f64* b, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = detail::rem_scalar_op(a[i], b[i]);
-    });
-}
-void rem_scalar(const f32* a, f32 m, f32* out, usize n) noexcept {
+
+template <RealScalar T>
+void rem_scalar(const T* a, ScalarOf<T> m, T* out, usize n) noexcept {
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
         for (usize i = s; i < e; ++i) out[i] = detail::rem_scalar_op(a[i], m);
     });
 }
-void rem_scalar(const f64* a, f64 m, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = detail::rem_scalar_op(a[i], m);
-    });
-}
-void scalar_rem(f32 a, const f32* b, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = detail::rem_scalar_op(a, b[i]);
-    });
-}
-void scalar_rem(f64 a, const f64* b, f64* out, usize n) noexcept {
+
+template <RealScalar T>
+void scalar_rem(ScalarOf<T> a, const T* b, T* out, usize n) noexcept {
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
         for (usize i = s; i < e; ++i) out[i] = detail::rem_scalar_op(a, b[i]);
     });
 }
 
-VMATH_EXPORT_UNARY_CHEAP(deg_to_rad,  DegToRad)
-VMATH_EXPORT_UNARY_CHEAP(rad_to_deg,  RadToDeg)
-VMATH_EXPORT_UNARY_CHEAP(wrap_to_pi,  WrapToPi)
-VMATH_EXPORT_UNARY_CHEAP(wrap_to_2pi, WrapTo2Pi)
-VMATH_EXPORT_UNARY_CHEAP(wrap_to_180, WrapTo180)
-VMATH_EXPORT_UNARY_CHEAP(wrap_to_360, WrapTo360)
+template <RealScalar T>
+void deg_to_rad(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(DegToRadTable, DegToRadImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(DegToRadTable));
+}
 
-VMATH_EXPORT_TRY(try_atanh, TryAtanh)
-VMATH_EXPORT_TRY(try_acosh, TryAcosh)
-VMATH_EXPORT_TRY(try_sqrt,  TrySqrt)
-VMATH_EXPORT_TRY(try_log,   TryLog)
-VMATH_EXPORT_TRY(try_log2,  TryLog2)
-VMATH_EXPORT_TRY(try_log10, TryLog10)
-VMATH_EXPORT_TRY(try_log1p, TryLog1p)
+template <RealScalar T>
+void rad_to_deg(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(RadToDegTable, RadToDegImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(RadToDegTable));
+}
 
-#undef VMATH_EXPORT_UNARY_TRANS
-#undef VMATH_EXPORT_UNARY_CHEAP
-#undef VMATH_EXPORT_TRY
+template <RealScalar T>
+void wrap_to_pi(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(WrapToPiTable, WrapToPiImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(WrapToPiTable));
+}
+
+template <RealScalar T>
+void wrap_to_2pi(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(WrapTo2PiTable, WrapTo2PiImpl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(WrapTo2PiTable));
+}
+
+template <RealScalar T>
+void wrap_to_180(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(WrapTo180Table, WrapTo180Impl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(WrapTo180Table));
+}
+
+template <RealScalar T>
+void wrap_to_360(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(WrapTo360Table, WrapTo360Impl<T>);
+    dispatch_unary_cheap_e(in, out, n, HWY_DYNAMIC_POINTER_T(WrapTo360Table));
+}
+
+template <RealScalar T>
+bool try_atanh(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TryAtanhTable, TryAtanhImpl<T>);
+    return dispatch_try_e(in, out, n, HWY_DYNAMIC_POINTER_T(TryAtanhTable));
+}
+
+template <RealScalar T>
+bool try_acosh(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TryAcoshTable, TryAcoshImpl<T>);
+    return dispatch_try_e(in, out, n, HWY_DYNAMIC_POINTER_T(TryAcoshTable));
+}
+
+template <RealScalar T>
+bool try_sqrt(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TrySqrtTable, TrySqrtImpl<T>);
+    return dispatch_try_e(in, out, n, HWY_DYNAMIC_POINTER_T(TrySqrtTable));
+}
+
+template <RealScalar T>
+bool try_log(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TryLogTable, TryLogImpl<T>);
+    return dispatch_try_e(in, out, n, HWY_DYNAMIC_POINTER_T(TryLogTable));
+}
+
+template <RealScalar T>
+bool try_log2(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TryLog2Table, TryLog2Impl<T>);
+    return dispatch_try_e(in, out, n, HWY_DYNAMIC_POINTER_T(TryLog2Table));
+}
+
+template <RealScalar T>
+bool try_log10(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TryLog10Table, TryLog10Impl<T>);
+    return dispatch_try_e(in, out, n, HWY_DYNAMIC_POINTER_T(TryLog10Table));
+}
+
+template <RealScalar T>
+bool try_log1p(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TryLog1pTable, TryLog1pImpl<T>);
+    return dispatch_try_e(in, out, n, HWY_DYNAMIC_POINTER_T(TryLog1pTable));
+}
+
+template void sinh<f32>(const f32*, f32*, usize) noexcept;
+template void sinh<f64>(const f64*, f64*, usize) noexcept;
+template void cosh<f32>(const f32*, f32*, usize) noexcept;
+template void cosh<f64>(const f64*, f64*, usize) noexcept;
+template void tanh<f32>(const f32*, f32*, usize) noexcept;
+template void tanh<f64>(const f64*, f64*, usize) noexcept;
+template void asinh<f32>(const f32*, f32*, usize) noexcept;
+template void asinh<f64>(const f64*, f64*, usize) noexcept;
+template void acosh<f32>(const f32*, f32*, usize) noexcept;
+template void acosh<f64>(const f64*, f64*, usize) noexcept;
+template void atanh<f32>(const f32*, f32*, usize) noexcept;
+template void atanh<f64>(const f64*, f64*, usize) noexcept;
+
+template void exp<f32>(const f32*, f32*, usize) noexcept;
+template void exp<f64>(const f64*, f64*, usize) noexcept;
+template void exp2<f32>(const f32*, f32*, usize) noexcept;
+template void exp2<f64>(const f64*, f64*, usize) noexcept;
+template void expm1<f32>(const f32*, f32*, usize) noexcept;
+template void expm1<f64>(const f64*, f64*, usize) noexcept;
+template void log<f32>(const f32*, f32*, usize) noexcept;
+template void log<f64>(const f64*, f64*, usize) noexcept;
+template void log2<f32>(const f32*, f32*, usize) noexcept;
+template void log2<f64>(const f64*, f64*, usize) noexcept;
+template void log10<f32>(const f32*, f32*, usize) noexcept;
+template void log10<f64>(const f64*, f64*, usize) noexcept;
+template void log1p<f32>(const f32*, f32*, usize) noexcept;
+template void log1p<f64>(const f64*, f64*, usize) noexcept;
+template void sqrt<f32>(const f32*, f32*, usize) noexcept;
+template void sqrt<f64>(const f64*, f64*, usize) noexcept;
+template void cbrt<f32>(const f32*, f32*, usize) noexcept;
+template void cbrt<f64>(const f64*, f64*, usize) noexcept;
+
+template void pow<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void pow<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void pow_scalar<f32>(const f32*, f32, f32*, usize) noexcept;
+template void pow_scalar<f64>(const f64*, f64, f64*, usize) noexcept;
+template void scalar_pow<f32>(f32, const f32*, f32*, usize) noexcept;
+template void scalar_pow<f64>(f64, const f64*, f64*, usize) noexcept;
+
+template void abs<f32>(const f32*, f32*, usize) noexcept;
+template void abs<f64>(const f64*, f64*, usize) noexcept;
+template void sign<f32>(const f32*, f32*, usize) noexcept;
+template void sign<f64>(const f64*, f64*, usize) noexcept;
+template void ceil<f32>(const f32*, f32*, usize) noexcept;
+template void ceil<f64>(const f64*, f64*, usize) noexcept;
+template void floor<f32>(const f32*, f32*, usize) noexcept;
+template void floor<f64>(const f64*, f64*, usize) noexcept;
+template void trunc<f32>(const f32*, f32*, usize) noexcept;
+template void trunc<f64>(const f64*, f64*, usize) noexcept;
+template void round<f32>(const f32*, f32*, usize) noexcept;
+template void round<f64>(const f64*, f64*, usize) noexcept;
+
+template void mod<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void mod<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void mod_scalar<f32>(const f32*, f32, f32*, usize) noexcept;
+template void mod_scalar<f64>(const f64*, f64, f64*, usize) noexcept;
+template void scalar_mod<f32>(f32, const f32*, f32*, usize) noexcept;
+template void scalar_mod<f64>(f64, const f64*, f64*, usize) noexcept;
+template void rem<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void rem<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void rem_scalar<f32>(const f32*, f32, f32*, usize) noexcept;
+template void rem_scalar<f64>(const f64*, f64, f64*, usize) noexcept;
+template void scalar_rem<f32>(f32, const f32*, f32*, usize) noexcept;
+template void scalar_rem<f64>(f64, const f64*, f64*, usize) noexcept;
+
+template void deg_to_rad<f32>(const f32*, f32*, usize) noexcept;
+template void deg_to_rad<f64>(const f64*, f64*, usize) noexcept;
+template void rad_to_deg<f32>(const f32*, f32*, usize) noexcept;
+template void rad_to_deg<f64>(const f64*, f64*, usize) noexcept;
+template void wrap_to_pi<f32>(const f32*, f32*, usize) noexcept;
+template void wrap_to_pi<f64>(const f64*, f64*, usize) noexcept;
+template void wrap_to_2pi<f32>(const f32*, f32*, usize) noexcept;
+template void wrap_to_2pi<f64>(const f64*, f64*, usize) noexcept;
+template void wrap_to_180<f32>(const f32*, f32*, usize) noexcept;
+template void wrap_to_180<f64>(const f64*, f64*, usize) noexcept;
+template void wrap_to_360<f32>(const f32*, f32*, usize) noexcept;
+template void wrap_to_360<f64>(const f64*, f64*, usize) noexcept;
+
+template bool try_atanh<f32>(const f32*, f32*, usize) noexcept;
+template bool try_atanh<f64>(const f64*, f64*, usize) noexcept;
+template bool try_acosh<f32>(const f32*, f32*, usize) noexcept;
+template bool try_acosh<f64>(const f64*, f64*, usize) noexcept;
+template bool try_sqrt<f32>(const f32*, f32*, usize) noexcept;
+template bool try_sqrt<f64>(const f64*, f64*, usize) noexcept;
+template bool try_log<f32>(const f32*, f32*, usize) noexcept;
+template bool try_log<f64>(const f64*, f64*, usize) noexcept;
+template bool try_log2<f32>(const f32*, f32*, usize) noexcept;
+template bool try_log2<f64>(const f64*, f64*, usize) noexcept;
+template bool try_log10<f32>(const f32*, f32*, usize) noexcept;
+template bool try_log10<f64>(const f64*, f64*, usize) noexcept;
+template bool try_log1p<f32>(const f32*, f32*, usize) noexcept;
+template bool try_log1p<f64>(const f64*, f64*, usize) noexcept;
 
 } // namespace keel::vmath
 

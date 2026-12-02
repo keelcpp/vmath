@@ -41,275 +41,8 @@ bool run_try_unary(const T* in, T* out, usize n, DomFn dom, Fn fn) noexcept {
     return !aborted.load(MemoryOrder::Relaxed);
 }
 
-} // namespace
-
-#define VMATH_PORTABLE_UNARY(PubName, Expr, Thr)                                      \
-    void PubName(const f32* in, f32* out, usize n) noexcept {                         \
-        run_unary(in, out, n, Thr, [](f32 v) -> f32 { return Expr; });                \
-    }                                                                                 \
-    void PubName(const f64* in, f64* out, usize n) noexcept {                         \
-        run_unary(in, out, n, Thr, [](f64 v) -> f64 { return Expr; });                \
-    }
-
-#define VMATH_PORTABLE_BINARY(PubName, Expr, Thr)                                     \
-    void PubName(const f32* a, const f32* b, f32* out, usize n) noexcept {            \
-        run_binary(a, b, out, n, Thr, [](f32 x, f32 y) -> f32 { return Expr; });      \
-    }                                                                                 \
-    void PubName(const f64* a, const f64* b, f64* out, usize n) noexcept {            \
-        run_binary(a, b, out, n, Thr, [](f64 x, f64 y) -> f64 { return Expr; });      \
-    }
-
-VMATH_PORTABLE_UNARY(sin,   keel::sin(v),   detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(cos,   keel::cos(v),   detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(tan,   keel::tan(v),   detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(asin,  keel::asin(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acos,  keel::acos(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(atan,  keel::atan(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_BINARY(atan2, keel::atan2(x, y), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_BINARY(hypot, keel::hypot(x, y), detail::kTranscendentalThreshold)
-
-void sincos(const f32* in, f32* out_sin, f32* out_cos, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) keel::sincos(in[i], out_sin[i], out_cos[i]);
-    });
-}
-void sincos(const f64* in, f64* out_sin, f64* out_cos, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) keel::sincos(in[i], out_sin[i], out_cos[i]);
-    });
-}
-
-VMATH_PORTABLE_UNARY(sind,  keel::sind(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(cosd,  keel::cosd(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(tand,  keel::tand(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(asind, keel::asind(v), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acosd, keel::acosd(v), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(atand, keel::atand(v), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_BINARY(atan2d, keel::atan2d(x, y), detail::kTranscendentalThreshold)
-
-VMATH_PORTABLE_UNARY(sinpi, keel::sinpi(v), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(cospi, keel::cospi(v), detail::kTranscendentalThreshold)
-
-VMATH_PORTABLE_UNARY(sec,   as<decltype(v)>(1) / keel::cos(v),        detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(csc,   as<decltype(v)>(1) / keel::sin(v),        detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(cot,   keel::cos(v) / keel::sin(v),              detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(sech,  as<decltype(v)>(1) / keel::cosh(v),       detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(csch,  as<decltype(v)>(1) / keel::sinh(v),       detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(coth,  keel::cosh(v) / keel::sinh(v),            detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(secd,  as<decltype(v)>(1) / keel::cosd(v),       detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(cscd,  as<decltype(v)>(1) / keel::sind(v),       detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(cotd,  keel::cosd(v) / keel::sind(v),            detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(asec,  keel::acos(as<decltype(v)>(1) / v),       detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acsc,  keel::asin(as<decltype(v)>(1) / v),       detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acot,  keel::atan(as<decltype(v)>(1) / v),       detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(asech, keel::acosh(as<decltype(v)>(1) / v),      detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acsch, keel::asinh(as<decltype(v)>(1) / v),      detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acoth, keel::atanh(as<decltype(v)>(1) / v),      detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(asecd, keel::acosd(as<decltype(v)>(1) / v),      detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acscd, keel::asind(as<decltype(v)>(1) / v),      detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acotd, keel::atand(as<decltype(v)>(1) / v),      detail::kTranscendentalThreshold)
-
-VMATH_PORTABLE_UNARY(sinh,  keel::sinh(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(cosh,  keel::cosh(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(tanh,  keel::tanh(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(asinh, keel::asinh(v), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(acosh, keel::acosh(v), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(atanh, keel::atanh(v), detail::kTranscendentalThreshold)
-
-VMATH_PORTABLE_UNARY(exp,   keel::exp(v),   detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(exp2,  keel::exp2(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(expm1, keel::expm1(v), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(log,   keel::log(v),   detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(log2,  keel::log2(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(log10, keel::log10(v), detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(log1p, keel::log1p(v), detail::kTranscendentalThreshold)
-
-VMATH_PORTABLE_UNARY(sqrt,  keel::sqrt(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_UNARY(cbrt,  keel::cbrt(v),  detail::kTranscendentalThreshold)
-VMATH_PORTABLE_BINARY(pow,  keel::pow(x, y), detail::kTranscendentalThreshold)
-
-void pow_scalar(const f32* a, f32 b, f32* out, usize n) noexcept {
-    run_unary(a, out, n, detail::kTranscendentalThreshold, [=](f32 v) { return keel::pow(v, b); });
-}
-void pow_scalar(const f64* a, f64 b, f64* out, usize n) noexcept {
-    run_unary(a, out, n, detail::kTranscendentalThreshold, [=](f64 v) { return keel::pow(v, b); });
-}
-void scalar_pow(f32 a, const f32* b, f32* out, usize n) noexcept {
-    run_unary(b, out, n, detail::kTranscendentalThreshold, [=](f32 v) { return keel::pow(a, v); });
-}
-void scalar_pow(f64 a, const f64* b, f64* out, usize n) noexcept {
-    run_unary(b, out, n, detail::kTranscendentalThreshold, [=](f64 v) { return keel::pow(a, v); });
-}
-
-VMATH_PORTABLE_UNARY(abs,   keel::abs(v),            detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(sign,  detail::sign_scalar(v),  detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(ceil,  keel::ceil(v),           detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(floor, keel::floor(v),          detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(trunc, keel::trunc(v),          detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(round, keel::round(v),          detail::kCheapThreshold)
-
-VMATH_PORTABLE_BINARY(mod, (y != as<decltype(x)>(0)) ? (x - keel::floor(x / y) * y) : x, detail::kCheapThreshold)
-VMATH_PORTABLE_BINARY(rem, detail::rem_scalar_op(x, y), detail::kTranscendentalThreshold)
-
-void mod_scalar(const f32* a, f32 m, f32* out, usize n) noexcept {
-    run_unary(a, out, n, detail::kCheapThreshold, [=](f32 v) { return (m != 0.0f) ? (v - keel::floor(v / m) * m) : v; });
-}
-void mod_scalar(const f64* a, f64 m, f64* out, usize n) noexcept {
-    run_unary(a, out, n, detail::kCheapThreshold, [=](f64 v) { return (m != 0.0) ? (v - keel::floor(v / m) * m) : v; });
-}
-void scalar_mod(f32 a, const f32* b, f32* out, usize n) noexcept {
-    run_unary(b, out, n, detail::kCheapThreshold, [=](f32 v) { return (v != 0.0f) ? (a - keel::floor(a / v) * v) : a; });
-}
-void scalar_mod(f64 a, const f64* b, f64* out, usize n) noexcept {
-    run_unary(b, out, n, detail::kCheapThreshold, [=](f64 v) { return (v != 0.0) ? (a - keel::floor(a / v) * v) : a; });
-}
-
-void rem_scalar(const f32* a, f32 m, f32* out, usize n) noexcept {
-    run_unary(a, out, n, detail::kTranscendentalThreshold, [=](f32 v) { return detail::rem_scalar_op(v, m); });
-}
-void rem_scalar(const f64* a, f64 m, f64* out, usize n) noexcept {
-    run_unary(a, out, n, detail::kTranscendentalThreshold, [=](f64 v) { return detail::rem_scalar_op(v, m); });
-}
-void scalar_rem(f32 a, const f32* b, f32* out, usize n) noexcept {
-    run_unary(b, out, n, detail::kTranscendentalThreshold, [=](f32 v) { return detail::rem_scalar_op(a, v); });
-}
-void scalar_rem(f64 a, const f64* b, f64* out, usize n) noexcept {
-    run_unary(b, out, n, detail::kTranscendentalThreshold, [=](f64 v) { return detail::rem_scalar_op(a, v); });
-}
-
-VMATH_PORTABLE_UNARY(deg_to_rad,  keel::deg_to_rad(v),  detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(rad_to_deg,  keel::rad_to_deg(v),  detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(wrap_to_pi,  keel::wrap_to_pi(v),  detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(wrap_to_2pi, keel::wrap_to_2pi(v), detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(wrap_to_180, keel::wrap_to_180(v), detail::kCheapThreshold)
-VMATH_PORTABLE_UNARY(wrap_to_360, keel::wrap_to_360(v), detail::kCheapThreshold)
-
-#define VMATH_PORTABLE_TRY(PubName, DomFn, Expr)                                      \
-    bool PubName(const f32* in, f32* out, usize n) noexcept {                         \
-        return run_try_unary(in, out, n, [](f32 v) { return DomFn(v); }, [](f32 v) -> f32 { return Expr; }); \
-    }                                                                                 \
-    bool PubName(const f64* in, f64* out, usize n) noexcept {                         \
-        return run_try_unary(in, out, n, [](f64 v) { return DomFn(v); }, [](f64 v) -> f64 { return Expr; }); \
-    }
-
-VMATH_PORTABLE_TRY(try_asin,  detail::in_domain_unit,       keel::asin(v))
-VMATH_PORTABLE_TRY(try_acos,  detail::in_domain_unit,       keel::acos(v))
-VMATH_PORTABLE_TRY(try_atanh, detail::in_domain_unit,       keel::atanh(v))
-VMATH_PORTABLE_TRY(try_acosh, detail::in_domain_ge_one,     keel::acosh(v))
-VMATH_PORTABLE_TRY(try_sqrt,  detail::in_domain_nonneg,     keel::sqrt(v))
-VMATH_PORTABLE_TRY(try_log,   detail::in_domain_nonneg,     keel::log(v))
-VMATH_PORTABLE_TRY(try_log2,  detail::in_domain_nonneg,     keel::log2(v))
-VMATH_PORTABLE_TRY(try_log10, detail::in_domain_nonneg,     keel::log10(v))
-VMATH_PORTABLE_TRY(try_log1p, detail::in_domain_ge_neg_one, keel::log1p(v))
-VMATH_PORTABLE_TRY(try_asec,  detail::in_domain_asec,       keel::acos(as<decltype(v)>(1) / v))
-VMATH_PORTABLE_TRY(try_acsc,  detail::in_domain_acsc,       keel::asin(as<decltype(v)>(1) / v))
-VMATH_PORTABLE_TRY(try_asech, detail::in_domain_asech,      keel::acosh(as<decltype(v)>(1) / v))
-VMATH_PORTABLE_TRY(try_acoth, detail::in_domain_acoth,      keel::atanh(as<decltype(v)>(1) / v))
-
-#undef VMATH_PORTABLE_UNARY
-#undef VMATH_PORTABLE_BINARY
-#undef VMATH_PORTABLE_TRY
-
-// ── Complex & Polar/Cartesian ────────────────────────────────────────────────
-
-#define VMATH_PORTABLE_COMPLEX(PubName, Fn)                                           \
-    void PubName(const c32* in, c32* out, usize n) noexcept {                         \
-        detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) { \
-            for (usize i = s; i < e; ++i) out[i] = Fn(in[i]);                         \
-        });                                                                           \
-    }                                                                                 \
-    void PubName(const c64* in, c64* out, usize n) noexcept {                         \
-        detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) { \
-            for (usize i = s; i < e; ++i) out[i] = Fn(in[i]);                         \
-        });                                                                           \
-    }
-
-VMATH_PORTABLE_COMPLEX(sin,  detail::csin_scalar)
-VMATH_PORTABLE_COMPLEX(cos,  detail::ccos_scalar)
-VMATH_PORTABLE_COMPLEX(exp,  detail::cexp_scalar)
-VMATH_PORTABLE_COMPLEX(sinh, detail::csinh_scalar)
-VMATH_PORTABLE_COMPLEX(cosh, detail::ccosh_scalar)
-VMATH_PORTABLE_COMPLEX(conj, keel::conj)
-
-#undef VMATH_PORTABLE_COMPLEX
-
-void abs(const c32* in, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = keel::abs(in[i]);
-    });
-}
-void abs(const c64* in, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = keel::abs(in[i]);
-    });
-}
-
-void arg(const c32* in, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = keel::atan2(in[i].im, in[i].re);
-    });
-}
-void arg(const c64* in, f64* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = keel::atan2(in[i].im, in[i].re);
-    });
-}
-
-bool all_imag_zero(const c32* in, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) {
-        if (!(in[i].im == 0.0f)) return false;
-    }
-    return true;
-}
-bool all_imag_zero(const c64* in, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) {
-        if (!(in[i].im == 0.0)) return false;
-    }
-    return true;
-}
-
-void pol2cart(const f32* theta, const f32* rho, f32* out_x, f32* out_y, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) {
-            f32 sn = 0.0f, cs = 0.0f;
-            keel::sincos(theta[i], sn, cs);
-            out_x[i] = rho[i] * cs;
-            out_y[i] = rho[i] * sn;
-        }
-    });
-}
-void pol2cart(const f64* theta, const f64* rho, f64* out_x, f64* out_y, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) {
-            f64 sn = 0.0, cs = 0.0;
-            keel::sincos(theta[i], sn, cs);
-            out_x[i] = rho[i] * cs;
-            out_y[i] = rho[i] * sn;
-        }
-    });
-}
-
-void cart2pol(const f32* x, const f32* y, f32* out_theta, f32* out_rho, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) {
-            out_theta[i] = keel::atan2(y[i], x[i]);
-            out_rho[i] = keel::hypot(x[i], y[i]);
-        }
-    });
-}
-void cart2pol(const f64* x, const f64* y, f64* out_theta, f64* out_rho, usize n) noexcept {
-    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) {
-            out_theta[i] = keel::atan2(y[i], x[i]);
-            out_rho[i] = keel::hypot(x[i], y[i]);
-        }
-    });
-}
-
-// ── Fused Portable ───────────────────────────────────────────────────────────
-
 template <RealScalar T, bool Divide>
-static void fused_portable_impl(UnaryOp op, const T* x, T p0, T p1, T* out, usize n) noexcept {
+void fused_portable_impl(UnaryOp op, const T* x, T p0, T p1, T* out, usize n) noexcept {
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
         for (usize i = s; i < e; ++i) {
             const T iv = Divide ? ((x[i] - p0) / p1) : (x[i] * p0 + p1);
@@ -319,7 +52,7 @@ static void fused_portable_impl(UnaryOp op, const T* x, T p0, T p1, T* out, usiz
 }
 
 template <RealScalar T, bool Divide>
-static bool try_fused_portable_impl(UnaryOp op, const T* x, T p0, T p1, T* out, usize n) noexcept {
+bool try_fused_portable_impl(UnaryOp op, const T* x, T p0, T p1, T* out, usize n) noexcept {
     if (n == 0) return true;
     Atomic<bool> aborted{false};
     detail::parallel_run(n, detail::kTranscendentalThreshold, [&](usize s, usize e) {
@@ -336,29 +69,777 @@ static bool try_fused_portable_impl(UnaryOp op, const T* x, T p0, T p1, T* out, 
     return !aborted.load(MemoryOrder::Relaxed);
 }
 
-void unary_affine(UnaryOp op, const f32* x, f32 scale, f32 offset, f32* out, usize n) noexcept {
-    fused_portable_impl<f32, false>(op, x, scale, offset, out, n);
+} // namespace
+
+// ── 1. Real Trigonometry ─────────────────────────────────────────────────────
+
+template <RealScalar T>
+void sin(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::sin(v); });
 }
-void unary_affine(UnaryOp op, const f64* x, f64 scale, f64 offset, f64* out, usize n) noexcept {
-    fused_portable_impl<f64, false>(op, x, scale, offset, out, n);
+
+template <RealScalar T>
+void cos(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cos(v); });
 }
-void unary_shift_div(UnaryOp op, const f32* x, f32 sub, f32 div, f32* out, usize n) noexcept {
-    fused_portable_impl<f32, true>(op, x, sub, div, out, n);
+
+template <RealScalar T>
+void tan(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::tan(v); });
 }
-void unary_shift_div(UnaryOp op, const f64* x, f64 sub, f64 div, f64* out, usize n) noexcept {
-    fused_portable_impl<f64, true>(op, x, sub, div, out, n);
+
+template <RealScalar T>
+void asin(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::asin(v); });
 }
-bool try_unary_affine(UnaryOp op, const f32* x, f32 scale, f32 offset, f32* out, usize n) noexcept {
-    return try_fused_portable_impl<f32, false>(op, x, scale, offset, out, n);
+
+template <RealScalar T>
+void acos(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::acos(v); });
 }
-bool try_unary_affine(UnaryOp op, const f64* x, f64 scale, f64 offset, f64* out, usize n) noexcept {
-    return try_fused_portable_impl<f64, false>(op, x, scale, offset, out, n);
+
+template <RealScalar T>
+void atan(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::atan(v); });
 }
-bool try_unary_shift_div(UnaryOp op, const f32* x, f32 sub, f32 div, f32* out, usize n) noexcept {
-    return try_fused_portable_impl<f32, true>(op, x, sub, div, out, n);
+
+template <RealScalar T>
+void atan2(const T* y, const T* x, T* out, usize n) noexcept {
+    run_binary(y, x, out, n, detail::kTranscendentalThreshold, [](T a, T b) { return keel::atan2(a, b); });
 }
-bool try_unary_shift_div(UnaryOp op, const f64* x, f64 sub, f64 div, f64* out, usize n) noexcept {
-    return try_fused_portable_impl<f64, true>(op, x, sub, div, out, n);
+
+template <RealScalar T>
+void hypot(const T* a, const T* b, T* out, usize n) noexcept {
+    run_binary(a, b, out, n, detail::kTranscendentalThreshold, [](T x, T y) { return keel::hypot(x, y); });
 }
+
+template <RealScalar T>
+void sincos(const T* in, T* out_sin, T* out_cos, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) keel::sincos(in[i], out_sin[i], out_cos[i]);
+    });
+}
+
+template <RealScalar T>
+void sind(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::sind(v); });
+}
+
+template <RealScalar T>
+void cosd(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cosd(v); });
+}
+
+template <RealScalar T>
+void tand(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::tand(v); });
+}
+
+template <RealScalar T>
+void asind(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::asind(v); });
+}
+
+template <RealScalar T>
+void acosd(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::acosd(v); });
+}
+
+template <RealScalar T>
+void atand(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::atand(v); });
+}
+
+template <RealScalar T>
+void atan2d(const T* y, const T* x, T* out, usize n) noexcept {
+    run_binary(y, x, out, n, detail::kTranscendentalThreshold, [](T a, T b) { return keel::atan2d(a, b); });
+}
+
+template <RealScalar T>
+void sinpi(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::sinpi(v); });
+}
+
+template <RealScalar T>
+void cospi(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cospi(v); });
+}
+
+template <RealScalar T>
+void sec(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return as<T>(1) / keel::cos(v); });
+}
+
+template <RealScalar T>
+void csc(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return as<T>(1) / keel::sin(v); });
+}
+
+template <RealScalar T>
+void cot(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cos(v) / keel::sin(v); });
+}
+
+template <RealScalar T>
+void sech(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return as<T>(1) / keel::cosh(v); });
+}
+
+template <RealScalar T>
+void csch(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return as<T>(1) / keel::sinh(v); });
+}
+
+template <RealScalar T>
+void coth(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cosh(v) / keel::sinh(v); });
+}
+
+template <RealScalar T>
+void secd(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return as<T>(1) / keel::cosd(v); });
+}
+
+template <RealScalar T>
+void cscd(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return as<T>(1) / keel::sind(v); });
+}
+
+template <RealScalar T>
+void cotd(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cosd(v) / keel::sind(v); });
+}
+
+template <RealScalar T>
+void asec(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::acos(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+void acsc(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::asin(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+void acot(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::atan(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+void asech(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::acosh(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+void acsch(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::asinh(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+void acoth(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::atanh(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+void asecd(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::acosd(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+void acscd(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::asind(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+void acotd(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::atand(as<T>(1) / v); });
+}
+
+// ── 2. Hyperbolic, Exp, Log, Power, Rounding & Modulo ────────────────────────
+
+template <RealScalar T>
+void sinh(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::sinh(v); });
+}
+
+template <RealScalar T>
+void cosh(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cosh(v); });
+}
+
+template <RealScalar T>
+void tanh(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::tanh(v); });
+}
+
+template <RealScalar T>
+void asinh(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::asinh(v); });
+}
+
+template <RealScalar T>
+void acosh(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::acosh(v); });
+}
+
+template <RealScalar T>
+void atanh(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::atanh(v); });
+}
+
+template <RealScalar T>
+void exp(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::exp(v); });
+}
+
+template <RealScalar T>
+void exp2(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::exp2(v); });
+}
+
+template <RealScalar T>
+void expm1(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::expm1(v); });
+}
+
+template <RealScalar T>
+void log(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::log(v); });
+}
+
+template <RealScalar T>
+void log2(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::log2(v); });
+}
+
+template <RealScalar T>
+void log10(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::log10(v); });
+}
+
+template <RealScalar T>
+void log1p(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::log1p(v); });
+}
+
+template <RealScalar T>
+void sqrt(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::sqrt(v); });
+}
+
+template <RealScalar T>
+void cbrt(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cbrt(v); });
+}
+
+template <RealScalar T>
+void pow(const T* a, const T* b, T* out, usize n) noexcept {
+    run_binary(a, b, out, n, detail::kTranscendentalThreshold, [](T x, T y) { return keel::pow(x, y); });
+}
+
+template <RealScalar T>
+void pow_scalar(const T* a, ScalarOf<T> b, T* out, usize n) noexcept {
+    run_unary(a, out, n, detail::kTranscendentalThreshold, [=](T v) { return keel::pow(v, b); });
+}
+
+template <RealScalar T>
+void scalar_pow(ScalarOf<T> a, const T* b, T* out, usize n) noexcept {
+    run_unary(b, out, n, detail::kTranscendentalThreshold, [=](T v) { return keel::pow(a, v); });
+}
+
+template <RealScalar T>
+void abs(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::abs(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void sign(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return detail::sign_scalar(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void ceil(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::ceil(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void floor(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::floor(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void trunc(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::trunc(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void round(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::round(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void mod(const T* a, const T* b, T* out, usize n) noexcept {
+    run_binary(a, b, out, n, detail::kCheapThreshold,
+               [](T x, T y) { return (y != as<T>(0)) ? (x - keel::floor(x / y) * y) : x; },
+               detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void rem(const T* a, const T* b, T* out, usize n) noexcept {
+    run_binary(a, b, out, n, detail::kTranscendentalThreshold, [](T x, T y) { return detail::rem_scalar_op(x, y); });
+}
+
+template <RealScalar T>
+void mod_scalar(const T* a, ScalarOf<T> m, T* out, usize n) noexcept {
+    run_unary(a, out, n, detail::kCheapThreshold,
+              [=](T v) { return (m != as<T>(0)) ? (v - keel::floor(v / m) * m) : v; },
+              detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void scalar_mod(ScalarOf<T> a, const T* b, T* out, usize n) noexcept {
+    run_unary(b, out, n, detail::kCheapThreshold,
+              [=](T v) { return (v != as<T>(0)) ? (a - keel::floor(a / v) * v) : a; },
+              detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void rem_scalar(const T* a, ScalarOf<T> m, T* out, usize n) noexcept {
+    run_unary(a, out, n, detail::kTranscendentalThreshold, [=](T v) { return detail::rem_scalar_op(v, m); });
+}
+
+template <RealScalar T>
+void scalar_rem(ScalarOf<T> a, const T* b, T* out, usize n) noexcept {
+    run_unary(b, out, n, detail::kTranscendentalThreshold, [=](T v) { return detail::rem_scalar_op(a, v); });
+}
+
+template <RealScalar T>
+void deg_to_rad(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::deg_to_rad(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void rad_to_deg(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::rad_to_deg(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void wrap_to_pi(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::wrap_to_pi(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void wrap_to_2pi(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::wrap_to_2pi(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void wrap_to_180(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::wrap_to_180(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void wrap_to_360(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return keel::wrap_to_360(v); }, detail::kCheapMaxWorkers);
+}
+
+// ── 3. Domain-Checked Real Kernels ───────────────────────────────────────────
+
+template <RealScalar T>
+bool try_asin(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_unit(v); }, [](T v) { return keel::asin(v); });
+}
+
+template <RealScalar T>
+bool try_acos(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_unit(v); }, [](T v) { return keel::acos(v); });
+}
+
+template <RealScalar T>
+bool try_atanh(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_unit(v); }, [](T v) { return keel::atanh(v); });
+}
+
+template <RealScalar T>
+bool try_acosh(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_ge_one(v); }, [](T v) { return keel::acosh(v); });
+}
+
+template <RealScalar T>
+bool try_sqrt(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_nonneg(v); }, [](T v) { return keel::sqrt(v); });
+}
+
+template <RealScalar T>
+bool try_log(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_nonneg(v); }, [](T v) { return keel::log(v); });
+}
+
+template <RealScalar T>
+bool try_log2(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_nonneg(v); }, [](T v) { return keel::log2(v); });
+}
+
+template <RealScalar T>
+bool try_log10(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_nonneg(v); }, [](T v) { return keel::log10(v); });
+}
+
+template <RealScalar T>
+bool try_log1p(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_ge_neg_one(v); }, [](T v) { return keel::log1p(v); });
+}
+
+template <RealScalar T>
+bool try_asec(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_asec(v); }, [](T v) { return keel::acos(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+bool try_acsc(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_acsc(v); }, [](T v) { return keel::asin(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+bool try_asech(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_asech(v); }, [](T v) { return keel::acosh(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+bool try_acoth(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_acoth(v); }, [](T v) { return keel::atanh(as<T>(1) / v); });
+}
+
+// ── 4. Complex & Polar / Cartesian ───────────────────────────────────────────
+
+template <ComplexScalar C>
+void sin(const C* in, C* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = detail::csin_scalar(in[i]);
+    });
+}
+
+template <ComplexScalar C>
+void cos(const C* in, C* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = detail::ccos_scalar(in[i]);
+    });
+}
+
+template <ComplexScalar C>
+void exp(const C* in, C* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = detail::cexp_scalar(in[i]);
+    });
+}
+
+template <ComplexScalar C>
+void sinh(const C* in, C* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = detail::csinh_scalar(in[i]);
+    });
+}
+
+template <ComplexScalar C>
+void cosh(const C* in, C* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = detail::ccosh_scalar(in[i]);
+    });
+}
+
+template <ComplexScalar C>
+void conj(const C* in, C* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::conj(in[i]);
+    });
+}
+
+template <ComplexScalar C>
+void abs(const C* in, RealOf<C>* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::abs(in[i]);
+    });
+}
+
+template <ComplexScalar C>
+void arg(const C* in, RealOf<C>* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::atan2(in[i].im, in[i].re);
+    });
+}
+
+template <ComplexScalar C>
+bool all_imag_zero(const C* in, usize n) noexcept {
+    using R = RealOf<C>;
+    for (usize i = 0; i < n; ++i) {
+        if (!(in[i].im == as<R>(0))) return false;
+    }
+    return true;
+}
+
+template <RealScalar T>
+void pol2cart(const T* theta, const T* rho, T* out_x, T* out_y, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            T sn = as<T>(0);
+            T cs = as<T>(0);
+            keel::sincos(theta[i], sn, cs);
+            out_x[i] = rho[i] * cs;
+            out_y[i] = rho[i] * sn;
+        }
+    });
+}
+
+template <RealScalar T>
+void cart2pol(const T* x, const T* y, T* out_theta, T* out_rho, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            out_theta[i] = keel::atan2(y[i], x[i]);
+            out_rho[i] = keel::hypot(x[i], y[i]);
+        }
+    });
+}
+
+// ── 5. Fused Portable ────────────────────────────────────────────────────────
+
+template <RealScalar T>
+void unary_affine(UnaryOp op, const T* x, ScalarOf<T> scale, ScalarOf<T> offset, T* out, usize n) noexcept {
+    fused_portable_impl<T, false>(op, x, scale, offset, out, n);
+}
+
+template <RealScalar T>
+void unary_shift_div(UnaryOp op, const T* x, ScalarOf<T> sub, ScalarOf<T> div, T* out, usize n) noexcept {
+    fused_portable_impl<T, true>(op, x, sub, div, out, n);
+}
+
+template <RealScalar T>
+bool try_unary_affine(UnaryOp op, const T* x, ScalarOf<T> scale, ScalarOf<T> offset, T* out, usize n) noexcept {
+    return try_fused_portable_impl<T, false>(op, x, scale, offset, out, n);
+}
+
+template <RealScalar T>
+bool try_unary_shift_div(UnaryOp op, const T* x, ScalarOf<T> sub, ScalarOf<T> div, T* out, usize n) noexcept {
+    return try_fused_portable_impl<T, true>(op, x, sub, div, out, n);
+}
+
+// ── Explicit Template Instantiations ─────────────────────────────────────────
+
+template void sin<f32>(const f32*, f32*, usize) noexcept;
+template void sin<f64>(const f64*, f64*, usize) noexcept;
+template void sin<c32>(const c32*, c32*, usize) noexcept;
+template void sin<c64>(const c64*, c64*, usize) noexcept;
+
+template void cos<f32>(const f32*, f32*, usize) noexcept;
+template void cos<f64>(const f64*, f64*, usize) noexcept;
+template void cos<c32>(const c32*, c32*, usize) noexcept;
+template void cos<c64>(const c64*, c64*, usize) noexcept;
+
+template void tan<f32>(const f32*, f32*, usize) noexcept;
+template void tan<f64>(const f64*, f64*, usize) noexcept;
+template void asin<f32>(const f32*, f32*, usize) noexcept;
+template void asin<f64>(const f64*, f64*, usize) noexcept;
+template void acos<f32>(const f32*, f32*, usize) noexcept;
+template void acos<f64>(const f64*, f64*, usize) noexcept;
+template void atan<f32>(const f32*, f32*, usize) noexcept;
+template void atan<f64>(const f64*, f64*, usize) noexcept;
+template void atan2<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void atan2<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void hypot<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void hypot<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void sincos<f32>(const f32*, f32*, f32*, usize) noexcept;
+template void sincos<f64>(const f64*, f64*, f64*, usize) noexcept;
+
+template void sind<f32>(const f32*, f32*, usize) noexcept;
+template void sind<f64>(const f64*, f64*, usize) noexcept;
+template void cosd<f32>(const f32*, f32*, usize) noexcept;
+template void cosd<f64>(const f64*, f64*, usize) noexcept;
+template void tand<f32>(const f32*, f32*, usize) noexcept;
+template void tand<f64>(const f64*, f64*, usize) noexcept;
+template void asind<f32>(const f32*, f32*, usize) noexcept;
+template void asind<f64>(const f64*, f64*, usize) noexcept;
+template void acosd<f32>(const f32*, f32*, usize) noexcept;
+template void acosd<f64>(const f64*, f64*, usize) noexcept;
+template void atand<f32>(const f32*, f32*, usize) noexcept;
+template void atand<f64>(const f64*, f64*, usize) noexcept;
+template void atan2d<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void atan2d<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void sinpi<f32>(const f32*, f32*, usize) noexcept;
+template void sinpi<f64>(const f64*, f64*, usize) noexcept;
+template void cospi<f32>(const f32*, f32*, usize) noexcept;
+template void cospi<f64>(const f64*, f64*, usize) noexcept;
+
+template void sec<f32>(const f32*, f32*, usize) noexcept;
+template void sec<f64>(const f64*, f64*, usize) noexcept;
+template void csc<f32>(const f32*, f32*, usize) noexcept;
+template void csc<f64>(const f64*, f64*, usize) noexcept;
+template void cot<f32>(const f32*, f32*, usize) noexcept;
+template void cot<f64>(const f64*, f64*, usize) noexcept;
+template void sech<f32>(const f32*, f32*, usize) noexcept;
+template void sech<f64>(const f64*, f64*, usize) noexcept;
+template void csch<f32>(const f32*, f32*, usize) noexcept;
+template void csch<f64>(const f64*, f64*, usize) noexcept;
+template void coth<f32>(const f32*, f32*, usize) noexcept;
+template void coth<f64>(const f64*, f64*, usize) noexcept;
+template void secd<f32>(const f32*, f32*, usize) noexcept;
+template void secd<f64>(const f64*, f64*, usize) noexcept;
+template void cscd<f32>(const f32*, f32*, usize) noexcept;
+template void cscd<f64>(const f64*, f64*, usize) noexcept;
+template void cotd<f32>(const f32*, f32*, usize) noexcept;
+template void cotd<f64>(const f64*, f64*, usize) noexcept;
+template void asec<f32>(const f32*, f32*, usize) noexcept;
+template void asec<f64>(const f64*, f64*, usize) noexcept;
+template void acsc<f32>(const f32*, f32*, usize) noexcept;
+template void acsc<f64>(const f64*, f64*, usize) noexcept;
+template void acot<f32>(const f32*, f32*, usize) noexcept;
+template void acot<f64>(const f64*, f64*, usize) noexcept;
+template void asech<f32>(const f32*, f32*, usize) noexcept;
+template void asech<f64>(const f64*, f64*, usize) noexcept;
+template void acsch<f32>(const f32*, f32*, usize) noexcept;
+template void acsch<f64>(const f64*, f64*, usize) noexcept;
+template void acoth<f32>(const f32*, f32*, usize) noexcept;
+template void acoth<f64>(const f64*, f64*, usize) noexcept;
+template void asecd<f32>(const f32*, f32*, usize) noexcept;
+template void asecd<f64>(const f64*, f64*, usize) noexcept;
+template void acscd<f32>(const f32*, f32*, usize) noexcept;
+template void acscd<f64>(const f64*, f64*, usize) noexcept;
+template void acotd<f32>(const f32*, f32*, usize) noexcept;
+template void acotd<f64>(const f64*, f64*, usize) noexcept;
+
+template void sinh<f32>(const f32*, f32*, usize) noexcept;
+template void sinh<f64>(const f64*, f64*, usize) noexcept;
+template void sinh<c32>(const c32*, c32*, usize) noexcept;
+template void sinh<c64>(const c64*, c64*, usize) noexcept;
+
+template void cosh<f32>(const f32*, f32*, usize) noexcept;
+template void cosh<f64>(const f64*, f64*, usize) noexcept;
+template void cosh<c32>(const c32*, c32*, usize) noexcept;
+template void cosh<c64>(const c64*, c64*, usize) noexcept;
+
+template void tanh<f32>(const f32*, f32*, usize) noexcept;
+template void tanh<f64>(const f64*, f64*, usize) noexcept;
+template void asinh<f32>(const f32*, f32*, usize) noexcept;
+template void asinh<f64>(const f64*, f64*, usize) noexcept;
+template void acosh<f32>(const f32*, f32*, usize) noexcept;
+template void acosh<f64>(const f64*, f64*, usize) noexcept;
+template void atanh<f32>(const f32*, f32*, usize) noexcept;
+template void atanh<f64>(const f64*, f64*, usize) noexcept;
+
+template void exp<f32>(const f32*, f32*, usize) noexcept;
+template void exp<f64>(const f64*, f64*, usize) noexcept;
+template void exp<c32>(const c32*, c32*, usize) noexcept;
+template void exp<c64>(const c64*, c64*, usize) noexcept;
+
+template void exp2<f32>(const f32*, f32*, usize) noexcept;
+template void exp2<f64>(const f64*, f64*, usize) noexcept;
+template void expm1<f32>(const f32*, f32*, usize) noexcept;
+template void expm1<f64>(const f64*, f64*, usize) noexcept;
+template void log<f32>(const f32*, f32*, usize) noexcept;
+template void log<f64>(const f64*, f64*, usize) noexcept;
+template void log2<f32>(const f32*, f32*, usize) noexcept;
+template void log2<f64>(const f64*, f64*, usize) noexcept;
+template void log10<f32>(const f32*, f32*, usize) noexcept;
+template void log10<f64>(const f64*, f64*, usize) noexcept;
+template void log1p<f32>(const f32*, f32*, usize) noexcept;
+template void log1p<f64>(const f64*, f64*, usize) noexcept;
+
+template void sqrt<f32>(const f32*, f32*, usize) noexcept;
+template void sqrt<f64>(const f64*, f64*, usize) noexcept;
+template void cbrt<f32>(const f32*, f32*, usize) noexcept;
+template void cbrt<f64>(const f64*, f64*, usize) noexcept;
+template void pow<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void pow<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void pow_scalar<f32>(const f32*, f32, f32*, usize) noexcept;
+template void pow_scalar<f64>(const f64*, f64, f64*, usize) noexcept;
+template void scalar_pow<f32>(f32, const f32*, f32*, usize) noexcept;
+template void scalar_pow<f64>(f64, const f64*, f64*, usize) noexcept;
+
+template void abs<f32>(const f32*, f32*, usize) noexcept;
+template void abs<f64>(const f64*, f64*, usize) noexcept;
+template void abs<c32>(const c32*, f32*, usize) noexcept;
+template void abs<c64>(const c64*, f64*, usize) noexcept;
+
+template void sign<f32>(const f32*, f32*, usize) noexcept;
+template void sign<f64>(const f64*, f64*, usize) noexcept;
+template void ceil<f32>(const f32*, f32*, usize) noexcept;
+template void ceil<f64>(const f64*, f64*, usize) noexcept;
+template void floor<f32>(const f32*, f32*, usize) noexcept;
+template void floor<f64>(const f64*, f64*, usize) noexcept;
+template void trunc<f32>(const f32*, f32*, usize) noexcept;
+template void trunc<f64>(const f64*, f64*, usize) noexcept;
+template void round<f32>(const f32*, f32*, usize) noexcept;
+template void round<f64>(const f64*, f64*, usize) noexcept;
+
+template void mod<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void mod<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void rem<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void rem<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void mod_scalar<f32>(const f32*, f32, f32*, usize) noexcept;
+template void mod_scalar<f64>(const f64*, f64, f64*, usize) noexcept;
+template void scalar_mod<f32>(f32, const f32*, f32*, usize) noexcept;
+template void scalar_mod<f64>(f64, const f64*, f64*, usize) noexcept;
+template void rem_scalar<f32>(const f32*, f32, f32*, usize) noexcept;
+template void rem_scalar<f64>(const f64*, f64, f64*, usize) noexcept;
+template void scalar_rem<f32>(f32, const f32*, f32*, usize) noexcept;
+template void scalar_rem<f64>(f64, const f64*, f64*, usize) noexcept;
+
+template void deg_to_rad<f32>(const f32*, f32*, usize) noexcept;
+template void deg_to_rad<f64>(const f64*, f64*, usize) noexcept;
+template void rad_to_deg<f32>(const f32*, f32*, usize) noexcept;
+template void rad_to_deg<f64>(const f64*, f64*, usize) noexcept;
+template void wrap_to_pi<f32>(const f32*, f32*, usize) noexcept;
+template void wrap_to_pi<f64>(const f64*, f64*, usize) noexcept;
+template void wrap_to_2pi<f32>(const f32*, f32*, usize) noexcept;
+template void wrap_to_2pi<f64>(const f64*, f64*, usize) noexcept;
+template void wrap_to_180<f32>(const f32*, f32*, usize) noexcept;
+template void wrap_to_180<f64>(const f64*, f64*, usize) noexcept;
+template void wrap_to_360<f32>(const f32*, f32*, usize) noexcept;
+template void wrap_to_360<f64>(const f64*, f64*, usize) noexcept;
+
+template bool try_asin<f32>(const f32*, f32*, usize) noexcept;
+template bool try_asin<f64>(const f64*, f64*, usize) noexcept;
+template bool try_acos<f32>(const f32*, f32*, usize) noexcept;
+template bool try_acos<f64>(const f64*, f64*, usize) noexcept;
+template bool try_atanh<f32>(const f32*, f32*, usize) noexcept;
+template bool try_atanh<f64>(const f64*, f64*, usize) noexcept;
+template bool try_acosh<f32>(const f32*, f32*, usize) noexcept;
+template bool try_acosh<f64>(const f64*, f64*, usize) noexcept;
+template bool try_sqrt<f32>(const f32*, f32*, usize) noexcept;
+template bool try_sqrt<f64>(const f64*, f64*, usize) noexcept;
+template bool try_log<f32>(const f32*, f32*, usize) noexcept;
+template bool try_log<f64>(const f64*, f64*, usize) noexcept;
+template bool try_log2<f32>(const f32*, f32*, usize) noexcept;
+template bool try_log2<f64>(const f64*, f64*, usize) noexcept;
+template bool try_log10<f32>(const f32*, f32*, usize) noexcept;
+template bool try_log10<f64>(const f64*, f64*, usize) noexcept;
+template bool try_log1p<f32>(const f32*, f32*, usize) noexcept;
+template bool try_log1p<f64>(const f64*, f64*, usize) noexcept;
+template bool try_asec<f32>(const f32*, f32*, usize) noexcept;
+template bool try_asec<f64>(const f64*, f64*, usize) noexcept;
+template bool try_acsc<f32>(const f32*, f32*, usize) noexcept;
+template bool try_acsc<f64>(const f64*, f64*, usize) noexcept;
+template bool try_asech<f32>(const f32*, f32*, usize) noexcept;
+template bool try_asech<f64>(const f64*, f64*, usize) noexcept;
+template bool try_acoth<f32>(const f32*, f32*, usize) noexcept;
+template bool try_acoth<f64>(const f64*, f64*, usize) noexcept;
+
+template void conj<c32>(const c32*, c32*, usize) noexcept;
+template void conj<c64>(const c64*, c64*, usize) noexcept;
+template void arg<c32>(const c32*, f32*, usize) noexcept;
+template void arg<c64>(const c64*, f64*, usize) noexcept;
+template bool all_imag_zero<c32>(const c32*, usize) noexcept;
+template bool all_imag_zero<c64>(const c64*, usize) noexcept;
+template void pol2cart<f32>(const f32*, const f32*, f32*, f32*, usize) noexcept;
+template void pol2cart<f64>(const f64*, const f64*, f64*, f64*, usize) noexcept;
+template void cart2pol<f32>(const f32*, const f32*, f32*, f32*, usize) noexcept;
+template void cart2pol<f64>(const f64*, const f64*, f64*, f64*, usize) noexcept;
+
+template void unary_affine<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
+template void unary_affine<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
+template void unary_shift_div<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
+template void unary_shift_div<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
+template bool try_unary_affine<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
+template bool try_unary_affine<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
+template bool try_unary_shift_div<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
+template bool try_unary_shift_div<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
 
 } // namespace keel::vmath
