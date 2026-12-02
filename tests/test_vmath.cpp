@@ -286,6 +286,105 @@ void test_complex_suite() {
     vmath::sin<Complex<T>>(zin.data(), zout.data(), kN);
     vmath::sin<Complex<T>>(zin, zout);
     vmath::abs<Complex<T>>(zin, mag);
+
+    // Inject branch-cut, tiny, and special values for full complex elementary suite
+    zin[0] = Complex<T>(as<T>(-4), as<T>(0));
+    zin[1] = Complex<T>(as<T>(-4), -as<T>(0));
+    zin[2] = Complex<T>(as<T>(2), as<T>(0));
+    zin[3] = Complex<T>(as<T>(-2), as<T>(0));
+    zin[4] = Complex<T>(as<T>(0), as<T>(2));
+    zin[5] = Complex<T>(as<T>(0), as<T>(-2));
+    zin[6] = Complex<T>(as<T>(1e-5), as<T>(-2e-5));
+    zin[7] = Complex<T>(as<T>(0), as<T>(0));
+
+    auto check_cx = [&](const char* label, auto vfn, auto sfn) {
+        vfn(zin, zout);
+        bool ok = true;
+        for (usize i = 0; i < kN; ++i) {
+            const Complex<T> ref = sfn(zin[i]);
+            if (!near_rel_abs(zout[i].re, ref.re, rtol, atol) ||
+                !near_rel_abs(zout[i].im, ref.im, rtol, atol)) {
+                if (ok) {
+                    eprintln("Mismatch in {}: idx={} in=({},{}) got=({},{}) ref=({},{})",
+                             label, i, zin[i].re, zin[i].im, zout[i].re, zout[i].im, ref.re, ref.im);
+                }
+                ok = false;
+            }
+        }
+        CHECK(ok);
+    };
+
+    check_cx("cos",   [](const auto& a, auto& b) { vmath::cos(a, b); },   [](Complex<T> z) { return keel::cos(z); });
+    check_cx("tan",   [](const auto& a, auto& b) { vmath::tan(a, b); },   [](Complex<T> z) { return keel::tan(z); });
+    check_cx("asin",  [](const auto& a, auto& b) { vmath::asin(a, b); },  [](Complex<T> z) { return keel::asin(z); });
+    check_cx("acos",  [](const auto& a, auto& b) { vmath::acos(a, b); },  [](Complex<T> z) { return keel::acos(z); });
+    check_cx("atan",  [](const auto& a, auto& b) { vmath::atan(a, b); },  [](Complex<T> z) { return keel::atan(z); });
+    check_cx("sinh",  [](const auto& a, auto& b) { vmath::sinh(a, b); },  [](Complex<T> z) { return keel::sinh(z); });
+    check_cx("cosh",  [](const auto& a, auto& b) { vmath::cosh(a, b); },  [](Complex<T> z) { return keel::cosh(z); });
+    check_cx("tanh",  [](const auto& a, auto& b) { vmath::tanh(a, b); },  [](Complex<T> z) { return keel::tanh(z); });
+    check_cx("asinh", [](const auto& a, auto& b) { vmath::asinh(a, b); }, [](Complex<T> z) { return keel::asinh(z); });
+    check_cx("acosh", [](const auto& a, auto& b) { vmath::acosh(a, b); }, [](Complex<T> z) { return keel::acosh(z); });
+    check_cx("atanh", [](const auto& a, auto& b) { vmath::atanh(a, b); }, [](Complex<T> z) { return keel::atanh(z); });
+    check_cx("expm1", [](const auto& a, auto& b) { vmath::expm1(a, b); }, [](Complex<T> z) {
+        const Complex<f64> zd(as<f64>(z.re), as<f64>(z.im));
+        const f64 er = keel::exp(zd.re);
+        const f64 sh = keel::sin(0.5 * zd.im);
+        return Complex<T>(as<T>(keel::expm1(zd.re) - 2.0 * er * sh * sh), as<T>(er * keel::sin(zd.im)));
+    });
+    check_cx("log",   [](const auto& a, auto& b) { vmath::log(a, b); },   [](Complex<T> z) { return keel::log(z); });
+    check_cx("log2",  [](const auto& a, auto& b) { vmath::log2(a, b); },  [](Complex<T> z) {
+        const Complex<T> w = keel::log(z);
+        return Complex<T>(w.re / ln2<T>, w.im / ln2<T>);
+    });
+    check_cx("log10", [](const auto& a, auto& b) { vmath::log10(a, b); }, [](Complex<T> z) { return keel::log10(z); });
+    check_cx("log1p", [](const auto& a, auto& b) { vmath::log1p(a, b); }, [](Complex<T> z) {
+        const Complex<f64> zd(as<f64>(z.re), as<f64>(z.im));
+        const Complex<f64> w = keel::log(Complex<f64>(1.0 + zd.re, zd.im));
+        return Complex<T>(as<T>(w.re), as<T>(w.im));
+    });
+    check_cx("sqrt",  [](const auto& a, auto& b) { vmath::sqrt(a, b); },  [](Complex<T> z) { return keel::sqrt(z); });
+
+    // Complex pow, pow_scalar (including ^2 and ^0.5 fast paths), scalar_pow
+    Array<Complex<T>> zexp;
+    zexp.resize(kN);
+    for (usize i = 0; i < kN; ++i) {
+        zexp[i] = Complex<T>(as<T>(0.25 + 0.5 * (as<f64>(i) / as<f64>(kN - 1))), as<T>(-0.2));
+    }
+    vmath::pow(zin, zexp, zout);
+    bool cpow_ok = true;
+    for (usize i = 0; i < kN; ++i) {
+        const Complex<T> ref = keel::pow(zin[i], zexp[i]);
+        if (!near_rel_abs(zout[i].re, ref.re, rtol, atol) || !near_rel_abs(zout[i].im, ref.im, rtol, atol)) {
+            cpow_ok = false;
+        }
+    }
+    CHECK(cpow_ok);
+
+    vmath::pow_scalar(zin, Complex<T>(as<T>(2), as<T>(0)), zout);
+    CHECK(near_rel_abs(zout[10].re, (zin[10] * zin[10]).re, rtol, atol));
+    CHECK(near_rel_abs(zout[10].im, (zin[10] * zin[10]).im, rtol, atol));
+
+    vmath::scalar_pow(Complex<T>(as<T>(1.5), as<T>(0.5)), zexp, zout);
+    const Complex<T> sp_ref = keel::pow(Complex<T>(as<T>(1.5), as<T>(0.5)), zexp[10]);
+    CHECK(near_rel_abs(zout[10].re, sp_ref.re, rtol, atol));
+    CHECK(near_rel_abs(zout[10].im, sp_ref.im, rtol, atol));
+
+    // Complex real / imag / conj / arg
+    Array<T> re_part;
+    Array<T> im_part;
+    re_part.resize(kN);
+    im_part.resize(kN);
+    vmath::real(zin, re_part);
+    vmath::imag(zin, im_part);
+    vmath::arg(zin, mag);
+    vmath::conj(zin, zout);
+    bool parts_ok = true;
+    for (usize i = 0; i < kN; ++i) {
+        if (re_part[i] != zin[i].re || im_part[i] != zin[i].im) parts_ok = false;
+        if (zout[i].re != zin[i].re || zout[i].im != -zin[i].im) parts_ok = false;
+        if (i != 7 && !near_rel_abs(mag[i], keel::arg(zin[i]), rtol, atol)) parts_ok = false;
+    }
+    CHECK(parts_ok);
 }
 
 template <typename T>

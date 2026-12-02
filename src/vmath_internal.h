@@ -109,6 +109,40 @@ template <RealScalar T>
 }
 
 template <RealScalar T>
+[[nodiscard]] inline Complex<T> cexpm1_scalar(Complex<T> z) noexcept {
+    if (z.im == as<T>(0)) {
+        return {keel::expm1(z.re), z.im};
+    }
+    const T er = keel::exp(z.re);
+    if (!keel::is_finite(er) || !keel::is_finite(z.im)) {
+        const Complex<T> ez = cexp_scalar(z);
+        return {ez.re - as<T>(1), ez.im};
+    }
+    T si = as<T>(0);
+    T ci = as<T>(0);
+    keel::sincos(z.im, si, ci);
+    const T sh = keel::sin(as<T>(0.5) * z.im);
+    return {keel::expm1(z.re) - as<T>(2) * er * sh * sh, er * si};
+}
+
+template <RealScalar T>
+[[nodiscard]] inline Complex<T> clog2_scalar(Complex<T> z) noexcept {
+    constexpr T kInvLn2 = as<T>(1) / ln2<T>;
+    return {keel::log2(keel::hypot(z.re, z.im)), keel::atan2(z.im, z.re) * kInvLn2};
+}
+
+template <RealScalar T>
+[[nodiscard]] inline Complex<T> clog1p_scalar(Complex<T> z) noexcept {
+    const T ax = keel::abs(z.re);
+    const T ay = keel::abs(z.im);
+    const T im = keel::atan2(z.im, as<T>(1) + z.re);
+    if (ax < as<T>(0.5) && ay < as<T>(0.5)) {
+        return {as<T>(0.5) * keel::log1p(as<T>(2) * z.re + (z.re * z.re + z.im * z.im)), im};
+    }
+    return {keel::log(keel::hypot(as<T>(1) + z.re, z.im)), im};
+}
+
+template <RealScalar T>
 [[nodiscard]] inline bool in_domain_unit(T v) noexcept {
     return !(v < as<T>(-1) || v > as<T>(1));
 }
