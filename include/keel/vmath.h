@@ -127,6 +127,22 @@ struct BinarySpan {
 };
 
 template <typename T>
+struct BinaryInSpan {
+    const T* a;
+    const T* b;
+    usize n;
+};
+
+template <typename T>
+struct TernarySpan {
+    const T* a;
+    const T* b;
+    const T* c;
+    T* out;
+    usize n;
+};
+
+template <typename T>
 struct UnaryDualOutSpan {
     const T* in;
     T* out0;
@@ -158,6 +174,25 @@ template <typename T, typename A, typename B, typename Out>
     const MutArrayRef<T> so(keel::forward<Out>(out));
     KEEL_ASSERT(sa.size() == sb.size() && sa.size() == so.size());
     return {sa.data(), sb.data(), so.data(), sa.size()};
+}
+
+template <typename T, typename A, typename B>
+[[nodiscard]] constexpr BinaryInSpan<T> bind_binary_in(const A& a, const B& b) noexcept {
+    const ArrayRef<T> sa(a);
+    const ArrayRef<T> sb(b);
+    KEEL_ASSERT(sa.size() == sb.size());
+    return {sa.data(), sb.data(), sa.size()};
+}
+
+template <typename T, typename A, typename B, typename CIn, typename Out>
+[[nodiscard]] constexpr TernarySpan<T> bind_ternary(
+    const A& a, const B& b, const CIn& c, Out&& out) noexcept {
+    const ArrayRef<T> sa(a);
+    const ArrayRef<T> sb(b);
+    const ArrayRef<T> sc(c);
+    const MutArrayRef<T> so(keel::forward<Out>(out));
+    KEEL_ASSERT(sa.size() == sb.size() && sa.size() == sc.size() && sa.size() == so.size());
+    return {sa.data(), sb.data(), sc.data(), so.data(), sa.size()};
 }
 
 template <typename T, typename In, typename Out0, typename Out1>
@@ -611,6 +646,17 @@ template <typename T = void, typename In, typename Out, typename S = detail::Ded
 inline void exp2(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     exp2<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+void exp10(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void exp10(const C* in, C* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void exp10(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    exp10<S>(s.in, s.out, s.n);
 }
 
 template <RealScalar T>
@@ -1113,6 +1159,7 @@ enum class UnaryOp : u8 {
     Ceil,
     Trunc,
     Round,
+    Exp10,
 };
 
 template <RealScalar T>
@@ -1153,6 +1200,205 @@ template <typename T = void, typename X, typename Out, typename S = detail::Dedu
     UnaryOp op, const X& x, ScalarOf<S> sub, ScalarOf<S> div, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(x, keel::forward<Out>(out));
     return try_unary_shift_div<S>(op, s.in, sub, div, s.out, s.n);
+}
+
+// ============================================================================
+// 6. Fast Branchless Audio / DSP SIMD Approximations (~16-20 bits accuracy)
+// ============================================================================
+
+template <RealScalar T>
+void fast_sin(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void fast_sin(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    fast_sin<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+void fast_cos(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void fast_cos(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    fast_cos<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+void fast_sincos(const T* in, T* out_sin, T* out_cos, usize n) noexcept;
+template <typename T = void, typename In, typename OutSin, typename OutCos, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> &&
+             detail::ContiguousOut<OutSin, S> && detail::ContiguousOut<OutCos, S>
+inline void fast_sincos(const In& in, OutSin&& out_sin, OutCos&& out_cos) noexcept {
+    const auto s = detail::bind_dual_out<S>(in, keel::forward<OutSin>(out_sin), keel::forward<OutCos>(out_cos));
+    fast_sincos<S>(s.in, s.out0, s.out1, s.n);
+}
+
+template <RealScalar T>
+void fast_exp2(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void fast_exp2(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    fast_exp2<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+void fast_log2(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void fast_log2(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    fast_log2<S>(s.in, s.out, s.n);
+}
+
+// ============================================================================
+// 7. Single-Pass Fused DSP Array Kernels
+// ============================================================================
+
+template <VmathScalar T>
+void fma(const T* a, const T* b, const T* c, T* out, usize n) noexcept;
+template <typename T = void, typename A, typename B, typename CIn, typename Out,
+          typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> &&
+             detail::ContiguousIn<CIn, S> && detail::ContiguousOut<Out, S>
+inline void fma(const A& a, const B& b, const CIn& c, Out&& out) noexcept {
+    const auto s = detail::bind_ternary<S>(a, b, c, keel::forward<Out>(out));
+    fma<S>(s.a, s.b, s.c, s.out, s.n);
+}
+
+template <VmathScalar T>
+void linear_comb(ScalarOf<T> alpha, const T* a, ScalarOf<T> beta, const T* b, T* out, usize n) noexcept;
+template <typename T = void, typename A, typename B, typename Out, typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> && detail::ContiguousOut<Out, S>
+inline void linear_comb(ScalarOf<S> alpha, const A& a, ScalarOf<S> beta, const B& b, Out&& out) noexcept {
+    const auto s = detail::bind_binary<S>(a, b, keel::forward<Out>(out));
+    linear_comb<S>(alpha, s.a, beta, s.b, s.out, s.n);
+}
+
+template <ComplexScalar C>
+void mul_conj(const C* a, const C* b, C* out, usize n) noexcept;
+template <typename C = void, typename A, typename B, typename Out, typename S = detail::DeduceElem<C, A>>
+    requires ComplexScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> &&
+             detail::ContiguousOut<Out, S>
+inline void mul_conj(const A& a, const B& b, Out&& out) noexcept {
+    const auto s = detail::bind_binary<S>(a, b, keel::forward<Out>(out));
+    mul_conj<S>(s.a, s.b, s.out, s.n);
+}
+
+template <VmathScalar T>
+void add_mul(const T* a, const T* b, T* acc, usize n) noexcept;
+template <typename T = void, typename A, typename B, typename Acc, typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> && detail::ContiguousOut<Acc, S>
+inline void add_mul(const A& a, const B& b, Acc&& acc) noexcept {
+    const auto s = detail::bind_binary<S>(a, b, keel::forward<Acc>(acc));
+    add_mul<S>(s.a, s.b, s.out, s.n);
+}
+
+template <ComplexScalar C>
+void add_mul_conj(const C* a, const C* b, C* acc, usize n) noexcept;
+template <typename C = void, typename A, typename B, typename Acc, typename S = detail::DeduceElem<C, A>>
+    requires ComplexScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> &&
+             detail::ContiguousOut<Acc, S>
+inline void add_mul_conj(const A& a, const B& b, Acc&& acc) noexcept {
+    const auto s = detail::bind_binary<S>(a, b, keel::forward<Acc>(acc));
+    add_mul_conj<S>(s.a, s.b, s.out, s.n);
+}
+
+template <VmathScalar T>
+void mag_sqr(const T* in, RealOf<T>* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, RealOf<S>>
+inline void mag_sqr(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S, RealOf<S>>(in, keel::forward<Out>(out));
+    mag_sqr<S>(s.in, s.out, s.n);
+}
+
+// ============================================================================
+// 8. Pairwise-Accurate SIMD Reductions
+//    - sum / sum_sqr / mean / rms / abs_max / dot / dot_conj return 0 when n == 0.
+//    - min_value / max_value return +Inf / -Inf when n == 0 and propagate NaN.
+// ============================================================================
+
+template <RealScalar T>
+[[nodiscard]] T sum(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S sum(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return sum<S>(s_in.data(), s_in.size());
+}
+
+template <RealScalar T>
+[[nodiscard]] T mean(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S mean(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return mean<S>(s_in.data(), s_in.size());
+}
+
+template <VmathScalar T>
+[[nodiscard]] RealOf<T> sum_sqr(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline RealOf<S> sum_sqr(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return sum_sqr<S>(s_in.data(), s_in.size());
+}
+
+template <VmathScalar T>
+[[nodiscard]] RealOf<T> rms(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline RealOf<S> rms(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return rms<S>(s_in.data(), s_in.size());
+}
+
+template <RealScalar T>
+[[nodiscard]] T min_value(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S min_value(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return min_value<S>(s_in.data(), s_in.size());
+}
+
+template <RealScalar T>
+[[nodiscard]] T max_value(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S max_value(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return max_value<S>(s_in.data(), s_in.size());
+}
+
+template <VmathScalar T>
+[[nodiscard]] RealOf<T> abs_max(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline RealOf<S> abs_max(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return abs_max<S>(s_in.data(), s_in.size());
+}
+
+template <VmathScalar T>
+[[nodiscard]] T dot(const T* a, const T* b, usize n) noexcept;
+template <typename T = void, typename A, typename B, typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S>
+[[nodiscard]] inline S dot(const A& a, const B& b) noexcept {
+    const auto s = detail::bind_binary_in<S>(a, b);
+    return dot<S>(s.a, s.b, s.n);
+}
+
+template <ComplexScalar C>
+[[nodiscard]] C dot_conj(const C* a, const C* b, usize n) noexcept;
+template <typename C = void, typename A, typename B, typename S = detail::DeduceElem<C, A>>
+    requires ComplexScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S>
+[[nodiscard]] inline S dot_conj(const A& a, const B& b) noexcept {
+    const auto s = detail::bind_binary_in<S>(a, b);
+    return dot_conj<S>(s.a, s.b, s.n);
 }
 
 // ============================================================================
@@ -1282,6 +1528,10 @@ extern template void exp<c64>(const c64*, c64*, usize) noexcept;
 
 extern template void exp2<f32>(const f32*, f32*, usize) noexcept;
 extern template void exp2<f64>(const f64*, f64*, usize) noexcept;
+extern template void exp10<f32>(const f32*, f32*, usize) noexcept;
+extern template void exp10<f64>(const f64*, f64*, usize) noexcept;
+extern template void exp10<c32>(const c32*, c32*, usize) noexcept;
+extern template void exp10<c64>(const c64*, c64*, usize) noexcept;
 extern template void expm1<f32>(const f32*, f32*, usize) noexcept;
 extern template void expm1<f64>(const f64*, f64*, usize) noexcept;
 extern template void expm1<c32>(const c32*, c32*, usize) noexcept;
@@ -1414,5 +1664,69 @@ extern template bool try_unary_affine<f32>(UnaryOp, const f32*, f32, f32, f32*, 
 extern template bool try_unary_affine<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
 extern template bool try_unary_shift_div<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
 extern template bool try_unary_shift_div<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
+
+extern template void fast_sin<f32>(const f32*, f32*, usize) noexcept;
+extern template void fast_sin<f64>(const f64*, f64*, usize) noexcept;
+extern template void fast_cos<f32>(const f32*, f32*, usize) noexcept;
+extern template void fast_cos<f64>(const f64*, f64*, usize) noexcept;
+extern template void fast_sincos<f32>(const f32*, f32*, f32*, usize) noexcept;
+extern template void fast_sincos<f64>(const f64*, f64*, f64*, usize) noexcept;
+extern template void fast_exp2<f32>(const f32*, f32*, usize) noexcept;
+extern template void fast_exp2<f64>(const f64*, f64*, usize) noexcept;
+extern template void fast_log2<f32>(const f32*, f32*, usize) noexcept;
+extern template void fast_log2<f64>(const f64*, f64*, usize) noexcept;
+
+extern template void fma<f32>(const f32*, const f32*, const f32*, f32*, usize) noexcept;
+extern template void fma<f64>(const f64*, const f64*, const f64*, f64*, usize) noexcept;
+extern template void fma<c32>(const c32*, const c32*, const c32*, c32*, usize) noexcept;
+extern template void fma<c64>(const c64*, const c64*, const c64*, c64*, usize) noexcept;
+
+extern template void linear_comb<f32>(f32, const f32*, f32, const f32*, f32*, usize) noexcept;
+extern template void linear_comb<f64>(f64, const f64*, f64, const f64*, f64*, usize) noexcept;
+extern template void linear_comb<c32>(c32, const c32*, c32, const c32*, c32*, usize) noexcept;
+extern template void linear_comb<c64>(c64, const c64*, c64, const c64*, c64*, usize) noexcept;
+
+extern template void mul_conj<c32>(const c32*, const c32*, c32*, usize) noexcept;
+extern template void mul_conj<c64>(const c64*, const c64*, c64*, usize) noexcept;
+
+extern template void add_mul<f32>(const f32*, const f32*, f32*, usize) noexcept;
+extern template void add_mul<f64>(const f64*, const f64*, f64*, usize) noexcept;
+extern template void add_mul<c32>(const c32*, const c32*, c32*, usize) noexcept;
+extern template void add_mul<c64>(const c64*, const c64*, c64*, usize) noexcept;
+
+extern template void add_mul_conj<c32>(const c32*, const c32*, c32*, usize) noexcept;
+extern template void add_mul_conj<c64>(const c64*, const c64*, c64*, usize) noexcept;
+
+extern template void mag_sqr<f32>(const f32*, f32*, usize) noexcept;
+extern template void mag_sqr<f64>(const f64*, f64*, usize) noexcept;
+extern template void mag_sqr<c32>(const c32*, f32*, usize) noexcept;
+extern template void mag_sqr<c64>(const c64*, f64*, usize) noexcept;
+
+extern template f32 sum<f32>(const f32*, usize) noexcept;
+extern template f64 sum<f64>(const f64*, usize) noexcept;
+extern template f32 mean<f32>(const f32*, usize) noexcept;
+extern template f64 mean<f64>(const f64*, usize) noexcept;
+extern template f32 sum_sqr<f32>(const f32*, usize) noexcept;
+extern template f64 sum_sqr<f64>(const f64*, usize) noexcept;
+extern template f32 sum_sqr<c32>(const c32*, usize) noexcept;
+extern template f64 sum_sqr<c64>(const c64*, usize) noexcept;
+extern template f32 rms<f32>(const f32*, usize) noexcept;
+extern template f64 rms<f64>(const f64*, usize) noexcept;
+extern template f32 rms<c32>(const c32*, usize) noexcept;
+extern template f64 rms<c64>(const c64*, usize) noexcept;
+extern template f32 min_value<f32>(const f32*, usize) noexcept;
+extern template f64 min_value<f64>(const f64*, usize) noexcept;
+extern template f32 max_value<f32>(const f32*, usize) noexcept;
+extern template f64 max_value<f64>(const f64*, usize) noexcept;
+extern template f32 abs_max<f32>(const f32*, usize) noexcept;
+extern template f64 abs_max<f64>(const f64*, usize) noexcept;
+extern template f32 abs_max<c32>(const c32*, usize) noexcept;
+extern template f64 abs_max<c64>(const c64*, usize) noexcept;
+extern template f32 dot<f32>(const f32*, const f32*, usize) noexcept;
+extern template f64 dot<f64>(const f64*, const f64*, usize) noexcept;
+extern template c32 dot<c32>(const c32*, const c32*, usize) noexcept;
+extern template c64 dot<c64>(const c64*, const c64*, usize) noexcept;
+extern template c32 dot_conj<c32>(const c32*, const c32*, usize) noexcept;
+extern template c64 dot_conj<c64>(const c64*, const c64*, usize) noexcept;
 
 } // namespace keel::vmath

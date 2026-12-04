@@ -291,7 +291,12 @@ HWY_INLINE void EvalSinCosBlock(D d, hn::VFromD<D> v, hn::VFromD<D>& out_s, hn::
     using T = hn::TFromD<D>;
     const auto lim = hn::Set(d, SimdMathConsts<T>::kSinCosFastLimit);
     if (HWY_LIKELY(hn::AllTrue(d, hn::Lt(hn::Abs(v), lim)))) {
-        hn::SinCos(d, v, out_s, out_c);
+        if constexpr (IsSame<T, f64>) {
+            out_s = hn::Sin(d, v);
+            out_c = hn::Cos(d, v);
+        } else {
+            hn::SinCos(d, v, out_s, out_c);
+        }
     } else {
         constexpr usize kMaxLanes = 64 / sizeof(T);
         HWY_ALIGN T tmp_in[kMaxLanes];
@@ -455,6 +460,65 @@ HWY_INLINE hn::VFromD<D> Exp2Vec(D d, hn::VFromD<D> x) noexcept {
         r = hn::IfThenElse(hn::Ge(x, hn::Set(d, 128.0f)), hn::Inf(d), r);
         r = hn::IfThenZeroElse(hn::Lt(x, hn::Set(d, -150.0f)), r);
         return hn::IfThenElse(hn::IsNaN(x), x, r);
+    }
+}
+
+template <class D>
+HWY_INLINE hn::VFromD<D> Exp10Vec(D d, hn::VFromD<D> x) noexcept {
+    using T = hn::TFromD<D>;
+    const hn::RebindToSigned<D> di;
+    if constexpr (IsSame<T, f64>) {
+        const auto bias = hn::Set(di, i64(1023));
+        auto pow2i = [&](decltype(hn::Zero(di)) q) {
+            return hn::BitCast(d, hn::ShiftLeft<52>(hn::Add(q, bias)));
+        };
+        const auto clamped = hn::Min(hn::Max(x, hn::Set(d, -330.0)), hn::Set(d, 309.0));
+        const auto qd = hn::Round(hn::Mul(clamped, hn::Set(d, 3.32192809488736218171)));
+        const auto qi = hn::ConvertTo(di, qd);
+        const auto r = hn::NegMulAdd(
+            qd, hn::Set(d, 3.694239077158931e-13),
+            hn::NegMulAdd(qd, hn::Set(d, 0.30102999566361177), clamped));
+        auto p = hn::Set(d, 0.00024166672554424694);
+        p = hn::MulAdd(p, r, hn::Set(d, 0.0011544997789984348));
+        p = hn::MulAdd(p, r, hn::Set(d, 0.00501392883377544));
+        p = hn::MulAdd(p, r, hn::Set(d, 0.019597694626478524));
+        p = hn::MulAdd(p, r, hn::Set(d, 0.06808936507443707));
+        p = hn::MulAdd(p, r, hn::Set(d, 0.2069958486968681));
+        p = hn::MulAdd(p, r, hn::Set(d, 0.5393829291955814));
+        p = hn::MulAdd(p, r, hn::Set(d, 1.171255148912267));
+        p = hn::MulAdd(p, r, hn::Set(d, 2.034678592293476));
+        p = hn::MulAdd(p, r, hn::Set(d, 2.650949055239199));
+        p = hn::MulAdd(p, r, hn::Set(d, 2.302585092994046));
+        p = hn::MulAdd(p, r, hn::Set(d, 1.0));
+        const auto q1 = hn::ShiftRight<1>(qi);
+        auto res = hn::Mul(hn::Mul(p, pow2i(q1)), pow2i(hn::Sub(qi, q1)));
+        res = hn::IfThenElse(hn::Gt(x, hn::Set(d, 308.25471555991675)), hn::Inf(d), res);
+        res = hn::IfThenZeroElse(hn::Lt(x, hn::Set(d, -324.0)), res);
+        return hn::IfThenElse(hn::IsNaN(x), x, res);
+    } else {
+        const auto bias = hn::Set(di, i32(127));
+        auto pow2i = [&](decltype(hn::Zero(di)) q) {
+            return hn::BitCast(d, hn::ShiftLeft<23>(hn::Add(q, bias)));
+        };
+        const auto clamped = hn::Min(hn::Max(x, hn::Set(d, -48.0f)), hn::Set(d, 39.0f));
+        const auto qd = hn::Round(hn::Mul(clamped, hn::Set(d, 3.321928024291992f)));
+        const auto qi = hn::ConvertTo(di, qd);
+        const auto r = hn::NegMulAdd(
+            qd, hn::Set(d, 4.605039066518657e-6f),
+            hn::NegMulAdd(qd, hn::Set(d, 0.301025390625f), clamped));
+        auto p = hn::Set(d, 0.06808936595916748f);
+        p = hn::MulAdd(p, r, hn::Set(d, 0.20699584484100342f));
+        p = hn::MulAdd(p, r, hn::Set(d, 0.5393829345703125f));
+        p = hn::MulAdd(p, r, hn::Set(d, 1.171255111694336f));
+        p = hn::MulAdd(p, r, hn::Set(d, 2.0346786975860596f));
+        p = hn::MulAdd(p, r, hn::Set(d, 2.650949001312256f));
+        p = hn::MulAdd(p, r, hn::Set(d, 2.3025851249694824f));
+        p = hn::MulAdd(p, r, hn::Set(d, 1.0f));
+        const auto q1 = hn::ShiftRight<1>(qi);
+        auto res = hn::Mul(hn::Mul(p, pow2i(q1)), pow2i(hn::Sub(qi, q1)));
+        res = hn::IfThenElse(hn::Gt(x, hn::Set(d, 38.5318394f)), hn::Inf(d), res);
+        res = hn::IfThenZeroElse(hn::Lt(x, hn::Set(d, -46.0f)), res);
+        return hn::IfThenElse(hn::IsNaN(x), x, res);
     }
 }
 

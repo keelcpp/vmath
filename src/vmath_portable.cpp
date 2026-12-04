@@ -298,6 +298,11 @@ void exp2(const T* in, T* out, usize n) noexcept {
 }
 
 template <RealScalar T>
+void exp10(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return detail::exp10_scalar(v); });
+}
+
+template <RealScalar T>
 void expm1(const T* in, T* out, usize n) noexcept {
     run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::expm1(v); });
 }
@@ -604,6 +609,13 @@ void exp(const C* in, C* out, usize n) noexcept {
 }
 
 template <ComplexScalar C>
+void exp10(const C* in, C* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = detail::cexp10_scalar(in[i]);
+    });
+}
+
+template <ComplexScalar C>
 void expm1(const C* in, C* out, usize n) noexcept {
     detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) {
         for (usize i = s; i < e; ++i) out[i] = detail::cexpm1_scalar(in[i]);
@@ -755,6 +767,240 @@ bool try_unary_shift_div(UnaryOp op, const T* x, ScalarOf<T> sub, ScalarOf<T> di
     return try_fused_portable_impl<T, true>(op, x, sub, div, out, n);
 }
 
+// ── 6. Fast Approximations (Portable) ────────────────────────────────────────
+
+template <RealScalar T>
+void fast_sin(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return detail::fast_sin_scalar(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void fast_cos(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return detail::fast_cos_scalar(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void fast_sincos(const T* in, T* out_sin, T* out_cos, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            detail::fast_sincos_scalar(in[i], out_sin[i], out_cos[i]);
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void fast_exp2(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return detail::fast_exp2_scalar(v); }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void fast_log2(const T* in, T* out, usize n) noexcept {
+    run_unary(in, out, n, detail::kCheapThreshold, [](T v) { return detail::fast_log2_scalar(v); }, detail::kCheapMaxWorkers);
+}
+
+// ── 7. Fused DSP Kernels (Portable) ──────────────────────────────────────────
+
+template <VmathScalar T>
+void fma(const T* a, const T* b, const T* c, T* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            if constexpr (RealScalar<T>) {
+                out[i] = keel::fma(a[i], b[i], c[i]);
+            } else {
+                out[i] = {keel::fma(-a[i].im, b[i].im, keel::fma(a[i].re, b[i].re, c[i].re)),
+                          keel::fma(a[i].im, b[i].re, keel::fma(a[i].re, b[i].im, c[i].im))};
+            }
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+template <VmathScalar T>
+void linear_comb(ScalarOf<T> alpha, const T* a, ScalarOf<T> beta, const T* b, T* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            if constexpr (RealScalar<T>) {
+                out[i] = keel::fma(alpha, a[i], beta * b[i]);
+            } else {
+                out[i] = alpha * a[i] + beta * b[i];
+            }
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+template <ComplexScalar C>
+void mul_conj(const C* a, const C* b, C* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            out[i] = {keel::fma(a[i].im, b[i].im, a[i].re * b[i].re),
+                      keel::fma(-a[i].re, b[i].im, a[i].im * b[i].re)};
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+template <VmathScalar T>
+void add_mul(const T* a, const T* b, T* acc, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            if constexpr (RealScalar<T>) {
+                acc[i] = keel::fma(a[i], b[i], acc[i]);
+            } else {
+                acc[i] = {keel::fma(-a[i].im, b[i].im, keel::fma(a[i].re, b[i].re, acc[i].re)),
+                          keel::fma(a[i].im, b[i].re, keel::fma(a[i].re, b[i].im, acc[i].im))};
+            }
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+template <ComplexScalar C>
+void add_mul_conj(const C* a, const C* b, C* acc, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            acc[i] = {keel::fma(a[i].im, b[i].im, keel::fma(a[i].re, b[i].re, acc[i].re)),
+                      keel::fma(-a[i].re, b[i].im, keel::fma(a[i].im, b[i].re, acc[i].im))};
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+template <VmathScalar T>
+void mag_sqr(const T* in, RealOf<T>* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            if constexpr (RealScalar<T>) {
+                out[i] = in[i] * in[i];
+            } else {
+                out[i] = keel::fma(in[i].im, in[i].im, in[i].re * in[i].re);
+            }
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+// ── 8. Pairwise-Accurate Reductions (Portable) ───────────────────────────────
+
+namespace {
+
+template <typename OutT, class ElemFn>
+[[nodiscard]] OutT pairwise_reduce_portable(usize n, ElemFn elem_fn) noexcept {
+    if (n == 0) return OutT{};
+    constexpr usize kLeaf = 32;
+    detail::PairwiseCascade<OutT> cascade;
+    usize i = 0;
+    for (; i + kLeaf <= n; i += kLeaf) {
+        OutT s0 = elem_fn(i + 0);
+        OutT s1 = elem_fn(i + 1);
+        OutT s2 = elem_fn(i + 2);
+        OutT s3 = elem_fn(i + 3);
+        for (usize k = 4; k < kLeaf; k += 4) {
+            s0 = s0 + elem_fn(i + k + 0);
+            s1 = s1 + elem_fn(i + k + 1);
+            s2 = s2 + elem_fn(i + k + 2);
+            s3 = s3 + elem_fn(i + k + 3);
+        }
+        cascade.push((s0 + s1) + (s2 + s3));
+    }
+    bool has_tail = false;
+    OutT tail{};
+    if (i < n) {
+        tail = elem_fn(i++);
+        has_tail = true;
+        for (; i < n; ++i) {
+            tail = tail + elem_fn(i);
+        }
+    }
+    return cascade.finish(tail, has_tail);
+}
+
+} // namespace
+
+template <RealScalar T>
+T sum(const T* in, usize n) noexcept {
+    return pairwise_reduce_portable<T>(n, [=](usize i) { return in[i]; });
+}
+
+template <RealScalar T>
+T mean(const T* in, usize n) noexcept {
+    if (n == 0) return as<T>(0);
+    return sum<T>(in, n) / as<T>(n);
+}
+
+template <VmathScalar T>
+RealOf<T> sum_sqr(const T* in, usize n) noexcept {
+    using R = RealOf<T>;
+    if constexpr (RealScalar<T>) {
+        return pairwise_reduce_portable<R>(n, [=](usize i) { return in[i] * in[i]; });
+    } else {
+        return pairwise_reduce_portable<R>(n, [=](usize i) {
+            return keel::fma(in[i].im, in[i].im, in[i].re * in[i].re);
+        });
+    }
+}
+
+template <VmathScalar T>
+RealOf<T> rms(const T* in, usize n) noexcept {
+    using R = RealOf<T>;
+    if (n == 0) return as<R>(0);
+    return keel::sqrt(sum_sqr<T>(in, n) / as<R>(n));
+}
+
+template <RealScalar T>
+T min_value(const T* in, usize n) noexcept {
+    T best = Limits<T>::infinity();
+    for (usize i = 0; i < n; ++i) {
+        const T v = in[i];
+        if (keel::is_nan(v)) return Limits<T>::quiet_nan();
+        if (v < best) best = v;
+    }
+    return best;
+}
+
+template <RealScalar T>
+T max_value(const T* in, usize n) noexcept {
+    T best = -Limits<T>::infinity();
+    for (usize i = 0; i < n; ++i) {
+        const T v = in[i];
+        if (keel::is_nan(v)) return Limits<T>::quiet_nan();
+        if (v > best) best = v;
+    }
+    return best;
+}
+
+template <VmathScalar T>
+RealOf<T> abs_max(const T* in, usize n) noexcept {
+    using R = RealOf<T>;
+    R best = as<R>(0);
+    for (usize i = 0; i < n; ++i) {
+        if constexpr (RealScalar<T>) {
+            const R a = keel::abs(in[i]);
+            if (keel::is_nan(a)) return Limits<R>::quiet_nan();
+            if (a > best) best = a;
+        } else {
+            if (keel::is_nan(in[i].re) || keel::is_nan(in[i].im)) return Limits<R>::quiet_nan();
+            const R a = keel::hypot(in[i].re, in[i].im);
+            if (a > best) best = a;
+        }
+    }
+    return best;
+}
+
+template <VmathScalar T>
+T dot(const T* a, const T* b, usize n) noexcept {
+    return pairwise_reduce_portable<T>(n, [=](usize i) {
+        if constexpr (RealScalar<T>) {
+            return a[i] * b[i];
+        } else {
+            return T{keel::fma(-a[i].im, b[i].im, a[i].re * b[i].re),
+                     keel::fma(a[i].im, b[i].re, a[i].re * b[i].im)};
+        }
+    });
+}
+
+template <ComplexScalar C>
+C dot_conj(const C* a, const C* b, usize n) noexcept {
+    return pairwise_reduce_portable<C>(n, [=](usize i) {
+        return C{keel::fma(a[i].im, b[i].im, a[i].re * b[i].re),
+                 keel::fma(-a[i].re, b[i].im, a[i].im * b[i].re)};
+    });
+}
+
 // ── Explicit Template Instantiations ─────────────────────────────────────────
 
 template void sin<f32>(const f32*, f32*, usize) noexcept;
@@ -880,6 +1126,10 @@ template void exp<c64>(const c64*, c64*, usize) noexcept;
 
 template void exp2<f32>(const f32*, f32*, usize) noexcept;
 template void exp2<f64>(const f64*, f64*, usize) noexcept;
+template void exp10<f32>(const f32*, f32*, usize) noexcept;
+template void exp10<f64>(const f64*, f64*, usize) noexcept;
+template void exp10<c32>(const c32*, c32*, usize) noexcept;
+template void exp10<c64>(const c64*, c64*, usize) noexcept;
 template void expm1<f32>(const f32*, f32*, usize) noexcept;
 template void expm1<f64>(const f64*, f64*, usize) noexcept;
 template void expm1<c32>(const c32*, c32*, usize) noexcept;
@@ -1012,5 +1262,69 @@ template bool try_unary_affine<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) 
 template bool try_unary_affine<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
 template bool try_unary_shift_div<f32>(UnaryOp, const f32*, f32, f32, f32*, usize) noexcept;
 template bool try_unary_shift_div<f64>(UnaryOp, const f64*, f64, f64, f64*, usize) noexcept;
+
+template void fast_sin<f32>(const f32*, f32*, usize) noexcept;
+template void fast_sin<f64>(const f64*, f64*, usize) noexcept;
+template void fast_cos<f32>(const f32*, f32*, usize) noexcept;
+template void fast_cos<f64>(const f64*, f64*, usize) noexcept;
+template void fast_sincos<f32>(const f32*, f32*, f32*, usize) noexcept;
+template void fast_sincos<f64>(const f64*, f64*, f64*, usize) noexcept;
+template void fast_exp2<f32>(const f32*, f32*, usize) noexcept;
+template void fast_exp2<f64>(const f64*, f64*, usize) noexcept;
+template void fast_log2<f32>(const f32*, f32*, usize) noexcept;
+template void fast_log2<f64>(const f64*, f64*, usize) noexcept;
+
+template void fma<f32>(const f32*, const f32*, const f32*, f32*, usize) noexcept;
+template void fma<f64>(const f64*, const f64*, const f64*, f64*, usize) noexcept;
+template void fma<c32>(const c32*, const c32*, const c32*, c32*, usize) noexcept;
+template void fma<c64>(const c64*, const c64*, const c64*, c64*, usize) noexcept;
+
+template void linear_comb<f32>(f32, const f32*, f32, const f32*, f32*, usize) noexcept;
+template void linear_comb<f64>(f64, const f64*, f64, const f64*, f64*, usize) noexcept;
+template void linear_comb<c32>(c32, const c32*, c32, const c32*, c32*, usize) noexcept;
+template void linear_comb<c64>(c64, const c64*, c64, const c64*, c64*, usize) noexcept;
+
+template void mul_conj<c32>(const c32*, const c32*, c32*, usize) noexcept;
+template void mul_conj<c64>(const c64*, const c64*, c64*, usize) noexcept;
+
+template void add_mul<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void add_mul<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void add_mul<c32>(const c32*, const c32*, c32*, usize) noexcept;
+template void add_mul<c64>(const c64*, const c64*, c64*, usize) noexcept;
+
+template void add_mul_conj<c32>(const c32*, const c32*, c32*, usize) noexcept;
+template void add_mul_conj<c64>(const c64*, const c64*, c64*, usize) noexcept;
+
+template void mag_sqr<f32>(const f32*, f32*, usize) noexcept;
+template void mag_sqr<f64>(const f64*, f64*, usize) noexcept;
+template void mag_sqr<c32>(const c32*, f32*, usize) noexcept;
+template void mag_sqr<c64>(const c64*, f64*, usize) noexcept;
+
+template f32 sum<f32>(const f32*, usize) noexcept;
+template f64 sum<f64>(const f64*, usize) noexcept;
+template f32 mean<f32>(const f32*, usize) noexcept;
+template f64 mean<f64>(const f64*, usize) noexcept;
+template f32 sum_sqr<f32>(const f32*, usize) noexcept;
+template f64 sum_sqr<f64>(const f64*, usize) noexcept;
+template f32 sum_sqr<c32>(const c32*, usize) noexcept;
+template f64 sum_sqr<c64>(const c64*, usize) noexcept;
+template f32 rms<f32>(const f32*, usize) noexcept;
+template f64 rms<f64>(const f64*, usize) noexcept;
+template f32 rms<c32>(const c32*, usize) noexcept;
+template f64 rms<c64>(const c64*, usize) noexcept;
+template f32 min_value<f32>(const f32*, usize) noexcept;
+template f64 min_value<f64>(const f64*, usize) noexcept;
+template f32 max_value<f32>(const f32*, usize) noexcept;
+template f64 max_value<f64>(const f64*, usize) noexcept;
+template f32 abs_max<f32>(const f32*, usize) noexcept;
+template f64 abs_max<f64>(const f64*, usize) noexcept;
+template f32 abs_max<c32>(const c32*, usize) noexcept;
+template f64 abs_max<c64>(const c64*, usize) noexcept;
+template f32 dot<f32>(const f32*, const f32*, usize) noexcept;
+template f64 dot<f64>(const f64*, const f64*, usize) noexcept;
+template c32 dot<c32>(const c32*, const c32*, usize) noexcept;
+template c64 dot<c64>(const c64*, const c64*, usize) noexcept;
+template c32 dot_conj<c32>(const c32*, const c32*, usize) noexcept;
+template c64 dot_conj<c64>(const c64*, const c64*, usize) noexcept;
 
 } // namespace keel::vmath

@@ -110,6 +110,13 @@ void Exp2Impl(const T* in, T* out, usize n) {
 }
 
 template <typename T>
+void Exp10Impl(const T* in, T* out, usize n) {
+    UnaryLoopE(in, out, n,
+               [](auto d, auto v) { return Exp10Vec(d, v); },
+               [](T v) { return detail::exp10_scalar(v); });
+}
+
+template <typename T>
 void Expm1Impl(const T* in, T* out, usize n) {
     UnaryLoopE(in, out, n,
                [](auto d, auto v) { return SafeExpm1Vec(d, v); },
@@ -570,6 +577,12 @@ void exp2(const T* in, T* out, usize n) noexcept {
 }
 
 template <RealScalar T>
+void exp10(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(Exp10Table, Exp10Impl<T>);
+    dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(Exp10Table));
+}
+
+template <RealScalar T>
 void expm1(const T* in, T* out, usize n) noexcept {
     HWY_EXPORT_T(Expm1Table, Expm1Impl<T>);
     dispatch_unary_trans_e(in, out, n, HWY_DYNAMIC_POINTER_T(Expm1Table));
@@ -818,6 +831,8 @@ template void exp<f32>(const f32*, f32*, usize) noexcept;
 template void exp<f64>(const f64*, f64*, usize) noexcept;
 template void exp2<f32>(const f32*, f32*, usize) noexcept;
 template void exp2<f64>(const f64*, f64*, usize) noexcept;
+template void exp10<f32>(const f32*, f32*, usize) noexcept;
+template void exp10<f64>(const f64*, f64*, usize) noexcept;
 template void expm1<f32>(const f32*, f32*, usize) noexcept;
 template void expm1<f64>(const f64*, f64*, usize) noexcept;
 template void log<f32>(const f32*, f32*, usize) noexcept;

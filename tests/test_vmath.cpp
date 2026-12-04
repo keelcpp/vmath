@@ -426,6 +426,353 @@ void test_range_wrappers_suite() {
     }
 }
 
+template <typename T>
+void test_exp10_and_fast_dsp_suite() {
+    const T rtol = IsSame<T, f64> ? as<T>(1e-13) : as<T>(2e-5f);
+    const T atol = IsSame<T, f64> ? as<T>(1e-14) : as<T>(2e-6f);
+
+    // 1. Real & Complex exp10 + UnaryOp::Exp10
+    constexpr usize kN = 9013;
+    Array<T> x;
+    Array<T> y1;
+    Array<T> y2;
+    x.resize(kN);
+    y1.resize(kN);
+    y2.resize(kN);
+    for (usize i = 0; i < kN; ++i) {
+        x[i] = as<T>(-6.0 + 12.0 * (as<f64>(i) / as<f64>(kN - 1)));
+    }
+    x[0] = as<T>(0);
+    x[1] = as<T>(1);
+    x[2] = as<T>(2);
+    x[3] = as<T>(-3);
+
+    vmath::exp10(x, y1);
+    bool exp10_ok = true;
+    for (usize i = 0; i < kN; ++i) {
+        const T ref = as<T>(keel::pow(10.0, as<f64>(x[i])));
+        if (!near_rel_abs(y1[i], ref, rtol, atol)) exp10_ok = false;
+    }
+    CHECK(exp10_ok);
+    CHECK(y1[0] == as<T>(1));
+
+    // Special values for exp10
+    StaticArray<T, 4> sp_in{Limits<T>::infinity(), -Limits<T>::infinity(), Limits<T>::quiet_nan(),
+                            IsSame<T, f64> ? as<T>(400.0) : as<T>(50.0f)};
+    StaticArray<T, 4> sp_out{};
+    vmath::exp10(sp_in, sp_out);
+    CHECK(is_inf(sp_out[0]) && sp_out[0] > as<T>(0));
+    CHECK(sp_out[1] == as<T>(0));
+    CHECK(is_nan(sp_out[2]));
+    CHECK(is_inf(sp_out[3]) && sp_out[3] > as<T>(0));
+
+    // UnaryOp::Exp10 in unary_affine & unary_shift_div
+    vmath::unary_affine(vmath::UnaryOp::Exp10, x, as<T>(0.5), as<T>(-0.25), y1);
+    vmath::unary_shift_div(vmath::UnaryOp::Exp10, x, as<T>(0.5), as<T>(2.0), y2);
+    bool fused_exp10_ok = true;
+    for (usize i = 0; i < kN; ++i) {
+        const T r1 = as<T>(keel::pow(10.0, as<f64>(x[i] * as<T>(0.5) - as<T>(0.25))));
+        const T r2 = as<T>(keel::pow(10.0, as<f64>((x[i] - as<T>(0.5)) / as<T>(2.0))));
+        if (!near_rel_abs(y1[i], r1, rtol, atol) || !near_rel_abs(y2[i], r2, rtol, atol)) {
+            fused_exp10_ok = false;
+        }
+    }
+    CHECK(fused_exp10_ok);
+
+    // Complex exp10
+    Array<Complex<T>> cz_in;
+    Array<Complex<T>> cz_out;
+    cz_in.resize(517);
+    cz_out.resize(517);
+    for (usize i = 0; i < cz_in.size(); ++i) {
+        cz_in[i] = Complex<T>(as<T>(-2.0 + 4.0 * (as<f64>(i) / 516.0)),
+                              as<T>(-1.5 + 3.0 * (as<f64>(i) / 516.0)));
+    }
+    cz_in[0] = Complex<T>(as<T>(2), as<T>(0));
+    vmath::exp10(cz_in, cz_out);
+    CHECK(cz_out[0].im == as<T>(0));
+    bool cexp10_ok = true;
+    for (usize i = 0; i < cz_in.size(); ++i) {
+        const f64 mag = keel::pow(10.0, as<f64>(cz_in[i].re));
+        const f64 ang = as<f64>(cz_in[i].im) * kLn10;
+        const Complex<T> ref(as<T>(mag * keel::cos(ang)), as<T>(mag * keel::sin(ang)));
+        if (!near_rel_abs(cz_out[i].re, ref.re, rtol, atol) ||
+            !near_rel_abs(cz_out[i].im, ref.im, rtol, atol)) {
+            cexp10_ok = false;
+        }
+    }
+    CHECK(cexp10_ok);
+
+    // 2. Fast branchless DSP approximations across edge sizes {0, 1, 2, 7, 64, 512, 4096, 10013}
+    constexpr usize kSizes[] = {0, 1, 2, 7, 64, 512, 4096, 10013};
+    for (usize sz : kSizes) {
+        Array<T> ang;
+        Array<T> e_in;
+        Array<T> l_in;
+        Array<T> os;
+        Array<T> oc;
+        Array<T> sc_s;
+        Array<T> sc_c;
+        Array<T> oe;
+        Array<T> ol;
+        ang.resize(sz);
+        e_in.resize(sz);
+        l_in.resize(sz);
+        os.resize(sz);
+        oc.resize(sz);
+        sc_s.resize(sz);
+        sc_c.resize(sz);
+        oe.resize(sz);
+        ol.resize(sz);
+
+        for (usize i = 0; i < sz; ++i) {
+            const f64 u = (sz > 1) ? (as<f64>(i) / as<f64>(sz - 1)) : 0.25;
+            ang[i] = as<T>(-20.0 + 40.0 * u);
+            e_in[i] = as<T>(-10.0 + 20.0 * u);
+            l_in[i] = as<T>(0.00390625 + 256.0 * u);
+        }
+        vmath::fast_sin(ang, os);
+        vmath::fast_cos(ang, oc);
+        vmath::fast_sincos(ang, sc_s, sc_c);
+        vmath::fast_exp2(e_in, oe);
+        vmath::fast_log2(l_in, ol);
+
+        bool fast_ok = true;
+        for (usize i = 0; i < sz; ++i) {
+            if (!near_rel_abs(os[i], keel::sin(ang[i]), as<T>(1.5e-5), as<T>(2.5e-6))) fast_ok = false;
+            if (!near_rel_abs(oc[i], keel::cos(ang[i]), as<T>(1.5e-5), as<T>(2.5e-6))) fast_ok = false;
+            if (!near_rel_abs(sc_s[i], os[i], as<T>(1e-6), as<T>(1e-6))) fast_ok = false;
+            if (!near_rel_abs(sc_c[i], oc[i], as<T>(1e-6), as<T>(1e-6))) fast_ok = false;
+            if (!near_rel_abs(oe[i], keel::exp2(e_in[i]), as<T>(1.5e-5), as<T>(0))) fast_ok = false;
+            if (!near_rel_abs(ol[i], keel::log2(l_in[i]), as<T>(1.5e-5), as<T>(6e-6))) fast_ok = false;
+        }
+        CHECK(fast_ok);
+    }
+
+    // Exact power-of-2 & boundary checks for fast_exp2 / fast_log2
+    StaticArray<T, 5> p2_exp{as<T>(-3), as<T>(0), as<T>(4), Limits<T>::infinity(), -Limits<T>::infinity()};
+    StaticArray<T, 5> p2_val{};
+    vmath::fast_exp2(p2_exp, p2_val);
+    CHECK(p2_val[0] == as<T>(0.125) && p2_val[1] == as<T>(1) && p2_val[2] == as<T>(16));
+    CHECK(is_inf(p2_val[3]) && p2_val[3] > as<T>(0) && p2_val[4] == as<T>(0));
+
+    StaticArray<T, 5> l2_in{as<T>(0.25), as<T>(1), as<T>(8), as<T>(0), as<T>(-1)};
+    StaticArray<T, 5> l2_val{};
+    vmath::fast_log2(l2_in, l2_val);
+    CHECK(l2_val[0] == as<T>(-2) && l2_val[1] == as<T>(0) && l2_val[2] == as<T>(3));
+    CHECK(is_inf(l2_val[3]) && l2_val[3] < as<T>(0) && is_nan(l2_val[4]));
+}
+
+template <typename T>
+void test_fused_dsp_and_reductions_suite() {
+    using C = Complex<T>;
+    const T rtol = IsSame<T, f64> ? as<T>(1e-12) : as<T>(2e-5f);
+    const T atol = IsSame<T, f64> ? as<T>(1e-13) : as<T>(2e-6f);
+
+    // Test across edge sizes + > kCheapThreshold (300003) for parallel execution
+    constexpr usize kSizes[] = {0, 1, 2, 7, 64, 512, 4096, 300003};
+    for (usize sz : kSizes) {
+        Array<T> a;
+        Array<T> b;
+        Array<T> c;
+        Array<T> out;
+        Array<T> acc;
+        a.resize(sz);
+        b.resize(sz);
+        c.resize(sz);
+        out.resize(sz);
+        acc.resize(sz);
+        for (usize i = 0; i < sz; ++i) {
+            a[i] = as<T>(keel::sin(0.01 * as<f64>(i + 1)));
+            b[i] = as<T>(keel::cos(0.013 * as<f64>(i + 2)));
+            c[i] = as<T>(-0.5 + 0.001 * as<f64>(i % 97));
+            acc[i] = c[i];
+        }
+
+        vmath::fma(a, b, c, out);
+        vmath::add_mul(a, b, acc);
+        bool fma_ok = true;
+        for (usize i = 0; i < sz; ++i) {
+            const T ref = a[i] * b[i] + c[i];
+            if (!near_rel_abs(out[i], ref, rtol, atol) || !near_rel_abs(acc[i], ref, rtol, atol)) {
+                fma_ok = false;
+            }
+        }
+        CHECK(fma_ok);
+
+        const T alpha = as<T>(1.75);
+        const T beta = as<T>(-0.625);
+        vmath::linear_comb(alpha, a, beta, b, out);
+        vmath::mag_sqr(a, acc);
+        bool lc_ok = true;
+        for (usize i = 0; i < sz; ++i) {
+            if (!near_rel_abs(out[i], alpha * a[i] + beta * b[i], rtol, atol)) lc_ok = false;
+            if (!near_rel_abs(acc[i], a[i] * a[i], rtol, atol)) lc_ok = false;
+        }
+        CHECK(lc_ok);
+
+        // Real reductions vs f64 reference
+        f64 ref_sum = 0.0;
+        f64 ref_s2 = 0.0;
+        f64 ref_dot = 0.0;
+        T ref_min = Limits<T>::infinity();
+        T ref_max = -Limits<T>::infinity();
+        T ref_amax = as<T>(0);
+        for (usize i = 0; i < sz; ++i) {
+            const f64 ai = as<f64>(a[i]);
+            const f64 bi = as<f64>(b[i]);
+            ref_sum += ai;
+            ref_s2 += ai * ai;
+            ref_dot += ai * bi;
+            if (a[i] < ref_min) ref_min = a[i];
+            if (a[i] > ref_max) ref_max = a[i];
+            const T aa = keel::abs(a[i]);
+            if (aa > ref_amax) ref_amax = aa;
+        }
+        CHECK(near_rel_abs(vmath::sum(a), as<T>(ref_sum), rtol, atol));
+        const T exp_mean = (sz == 0) ? as<T>(0) : as<T>(ref_sum / as<f64>(sz));
+        const T exp_rms = (sz == 0) ? as<T>(0) : as<T>(keel::sqrt(ref_s2 / as<f64>(sz)));
+        CHECK(near_rel_abs(vmath::mean(a), exp_mean, rtol, atol));
+        CHECK(near_rel_abs(vmath::sum_sqr(a), as<T>(ref_s2), rtol, atol));
+        CHECK(near_rel_abs(vmath::rms(a), exp_rms, rtol, atol));
+        CHECK(vmath::min_value(a) == ref_min);
+        CHECK(vmath::max_value(a) == ref_max);
+        CHECK(vmath::abs_max(a) == ref_amax);
+        CHECK(near_rel_abs(vmath::dot(a, b), as<T>(ref_dot), rtol, atol));
+    }
+
+    // Complex fused DSP & reductions across {0, 1, 7, 64, 512, 4096}
+    constexpr usize kCxSizes[] = {0, 1, 7, 64, 512, 4096};
+    for (usize sz : kCxSizes) {
+        Array<C> za;
+        Array<C> zb;
+        Array<C> zc;
+        Array<C> zout;
+        Array<C> zacc;
+        Array<T> ms;
+        za.resize(sz);
+        zb.resize(sz);
+        zc.resize(sz);
+        zout.resize(sz);
+        zacc.resize(sz);
+        ms.resize(sz);
+
+        for (usize i = 0; i < sz; ++i) {
+            za[i] = C(as<T>(keel::sin(0.03 * as<f64>(i + 1))), as<T>(keel::cos(0.05 * as<f64>(i + 2))));
+            zb[i] = C(as<T>(keel::cos(0.02 * as<f64>(i + 3))), as<T>(-keel::sin(0.04 * as<f64>(i + 1))));
+            zc[i] = C(as<T>(0.25), as<T>(-0.125));
+        }
+
+        vmath::fma(za, zb, zc, zout);
+        for (usize i = 0; i < sz; ++i) zacc[i] = zc[i];
+        vmath::add_mul(za, zb, zacc);
+        bool cfma_ok = true;
+        for (usize i = 0; i < sz; ++i) {
+            const C ref = za[i] * zb[i] + zc[i];
+            if (!near_rel_abs(zout[i].re, ref.re, rtol, atol) || !near_rel_abs(zout[i].im, ref.im, rtol, atol) ||
+                !near_rel_abs(zacc[i].re, ref.re, rtol, atol) || !near_rel_abs(zacc[i].im, ref.im, rtol, atol)) {
+                cfma_ok = false;
+            }
+        }
+        CHECK(cfma_ok);
+
+        vmath::mul_conj(za, zb, zout);
+        for (usize i = 0; i < sz; ++i) zacc[i] = zc[i];
+        vmath::add_mul_conj(za, zb, zacc);
+        vmath::mag_sqr(za, ms);
+        bool conj_ok = true;
+        for (usize i = 0; i < sz; ++i) {
+            const C p = za[i] * keel::conj(zb[i]);
+            const C pa = zc[i] + p;
+            if (!near_rel_abs(zout[i].re, p.re, rtol, atol) || !near_rel_abs(zout[i].im, p.im, rtol, atol) ||
+                !near_rel_abs(zacc[i].re, pa.re, rtol, atol) || !near_rel_abs(zacc[i].im, pa.im, rtol, atol) ||
+                !near_rel_abs(ms[i], za[i].re * za[i].re + za[i].im * za[i].im, rtol, atol)) {
+                conj_ok = false;
+            }
+        }
+        CHECK(conj_ok);
+
+        // Both complex-weighted and real-weighted linear_comb
+        const C cal(as<T>(1.5), as<T>(-0.5));
+        const C cbe(as<T>(-0.25), as<T>(0.75));
+        vmath::linear_comb(cal, za, cbe, zb, zout);
+        const C ral(as<T>(2.0), as<T>(0));
+        const C rbe(as<T>(-1.0), as<T>(0));
+        vmath::linear_comb(ral, za, rbe, zb, zacc);
+        bool clc_ok = true;
+        for (usize i = 0; i < sz; ++i) {
+            const C rc = cal * za[i] + cbe * zb[i];
+            const C rr = ral * za[i] + rbe * zb[i];
+            if (!near_rel_abs(zout[i].re, rc.re, rtol, atol) || !near_rel_abs(zout[i].im, rc.im, rtol, atol) ||
+                !near_rel_abs(zacc[i].re, rr.re, rtol, atol) || !near_rel_abs(zacc[i].im, rr.im, rtol, atol)) {
+                clc_ok = false;
+            }
+        }
+        CHECK(clc_ok);
+
+        // Complex reductions: sum_sqr, rms, abs_max, dot, dot_conj
+        f64 rs2 = 0.0;
+        f64 rdot_r = 0.0;
+        f64 rdot_i = 0.0;
+        f64 rdc_r = 0.0;
+        f64 rdc_i = 0.0;
+        T ramax = as<T>(0);
+        for (usize i = 0; i < sz; ++i) {
+            const f64 ar = as<f64>(za[i].re);
+            const f64 ai = as<f64>(za[i].im);
+            const f64 br = as<f64>(zb[i].re);
+            const f64 bi = as<f64>(zb[i].im);
+            rs2 += ar * ar + ai * ai;
+            rdot_r += ar * br - ai * bi;
+            rdot_i += ar * bi + ai * br;
+            rdc_r += ar * br + ai * bi;
+            rdc_i += ai * br - ar * bi;
+            const T m = keel::hypot(za[i].re, za[i].im);
+            if (m > ramax) ramax = m;
+        }
+        CHECK(near_rel_abs(vmath::sum_sqr(za), as<T>(rs2), rtol, atol));
+        const T c_rms = (sz == 0) ? as<T>(0) : as<T>(keel::sqrt(rs2 / as<f64>(sz)));
+        CHECK(near_rel_abs(vmath::rms(za), c_rms, rtol, atol));
+        CHECK(near_rel_abs(vmath::abs_max(za), ramax, rtol, atol));
+        const C got_dot = vmath::dot(za, zb);
+        const C got_dc = vmath::dot_conj(za, zb);
+        CHECK(near_rel_abs(got_dot.re, as<T>(rdot_r), rtol, atol));
+        CHECK(near_rel_abs(got_dot.im, as<T>(rdot_i), rtol, atol));
+        CHECK(near_rel_abs(got_dc.re, as<T>(rdc_r), rtol, atol));
+        CHECK(near_rel_abs(got_dc.im, as<T>(rdc_i), rtol, atol));
+    }
+
+    // NaN propagation & extreme scale abs_max checks
+    StaticArray<T, 5> nan_arr{as<T>(1), as<T>(-3), Limits<T>::quiet_nan(), as<T>(5), as<T>(-2)};
+    CHECK(is_nan(vmath::min_value(nan_arr)));
+    CHECK(is_nan(vmath::max_value(nan_arr)));
+    CHECK(is_nan(vmath::abs_max(nan_arr)));
+
+    const T huge_v = IsSame<T, f32> ? as<T>(1e30f) : as<T>(1e220);
+    const T tiny_v = IsSame<T, f32> ? as<T>(1e-30f) : as<T>(1e-220);
+    StaticArray<C, 3> tiny_cx{C(as<T>(0), as<T>(0)), C(as<T>(3) * tiny_v, as<T>(4) * tiny_v), C(tiny_v, as<T>(0))};
+    CHECK(near_rel_abs(vmath::abs_max(tiny_cx), as<T>(5) * tiny_v, rtol, as<T>(0)));
+    StaticArray<C, 3> huge_cx{C(as<T>(1), as<T>(2)), C(as<T>(3) * huge_v, as<T>(4) * huge_v), C(as<T>(0), as<T>(0))};
+    CHECK(near_rel_abs(vmath::abs_max(huge_cx), as<T>(5) * huge_v, rtol, as<T>(0)));
+}
+
+void test_pairwise_accuracy_f32() {
+    // Sum 262,144 varied f32 values whose f32 representations are exact:
+    // - Naive sequential f32 loop drifts by > 0.5 (> 250 ULPs) due to O(N * eps) error
+    // - Pairwise O(log N * eps) sum stays within a few ULPs (< 0.02 at magnitude ~26214)!
+    constexpr usize kCount = 262144;
+    Array<f32> vals;
+    vals.resize(kCount);
+    f64 exact = 0.0;
+    for (usize i = 0; i < kCount; ++i) {
+        const f32 v = 0.1f + 0.0001f * as<f32>(i & 63u);
+        vals[i] = v;
+        exact += as<f64>(v);
+    }
+    const f32 got = vmath::sum(vals);
+    CHECK(keel::abs(as<f64>(got) - exact) < 0.02);
+}
+
 } // namespace
 
 int main() {
@@ -437,6 +784,11 @@ int main() {
     test_complex_suite<f64>();
     test_range_wrappers_suite<f32>();
     test_range_wrappers_suite<f64>();
+    test_exp10_and_fast_dsp_suite<f32>();
+    test_exp10_and_fast_dsp_suite<f64>();
+    test_fused_dsp_and_reductions_suite<f32>();
+    test_fused_dsp_and_reductions_suite<f64>();
+    test_pairwise_accuracy_f32();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);

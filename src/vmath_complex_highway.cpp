@@ -427,6 +427,24 @@ void ComplexExpImpl(const C* in, C* out, usize n) {
 }
 
 template <ComplexScalar C>
+void ComplexExp10Impl(const C* in, C* out, usize n) {
+    using T = RealOf<C>;
+    ComplexUnaryLoop(
+        in, out, n,
+        [](auto d, auto vr, auto vi) { return hn::AllTrue(d, hn::And(hn::IsFinite(vr), hn::IsFinite(vi))); },
+        [](auto d, auto vr, auto vi, auto& ore, auto& oim) {
+            const auto zero = hn::Zero(d);
+            const auto er = Exp10Vec(d, vr);
+            hn::VFromD<decltype(d)> si;
+            hn::VFromD<decltype(d)> ci;
+            EvalSinCosBlock(d, hn::Mul(vi, hn::Set(d, ln10<T>)), si, ci);
+            ore = hn::Mul(er, ci);
+            oim = hn::IfThenZeroElse(hn::Eq(vi, zero), hn::Mul(er, si));
+        },
+        [](C z) { return detail::cexp10_scalar(z); });
+}
+
+template <ComplexScalar C>
 void ComplexExpm1Impl(const C* in, C* out, usize n) {
     using T = RealOf<C>;
     ComplexUnaryLoop(
@@ -927,6 +945,12 @@ void exp(const C* in, C* out, usize n) noexcept {
 }
 
 template <ComplexScalar C>
+void exp10(const C* in, C* out, usize n) noexcept {
+    HWY_EXPORT_T(ComplexExp10Table, ComplexExp10Impl<C>);
+    dispatch_complex_unary(in, out, n, detail::kTranscendentalThreshold, HWY_DYNAMIC_POINTER_T(ComplexExp10Table));
+}
+
+template <ComplexScalar C>
 void expm1(const C* in, C* out, usize n) noexcept {
     HWY_EXPORT_T(ComplexExpm1Table, ComplexExpm1Impl<C>);
     dispatch_complex_unary(in, out, n, detail::kTranscendentalThreshold, HWY_DYNAMIC_POINTER_T(ComplexExpm1Table));
@@ -1085,6 +1109,8 @@ template void atanh<c64>(const c64*, c64*, usize) noexcept;
 
 template void exp<c32>(const c32*, c32*, usize) noexcept;
 template void exp<c64>(const c64*, c64*, usize) noexcept;
+template void exp10<c32>(const c32*, c32*, usize) noexcept;
+template void exp10<c64>(const c64*, c64*, usize) noexcept;
 template void expm1<c32>(const c32*, c32*, usize) noexcept;
 template void expm1<c64>(const c64*, c64*, usize) noexcept;
 template void log<c32>(const c32*, c32*, usize) noexcept;

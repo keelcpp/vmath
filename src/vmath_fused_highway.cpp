@@ -207,6 +207,11 @@ void FusedUnaryDispatch(UnaryOp op, const T* x, T p0, T p1, T* out, usize n) noe
                                          [](auto d, auto v) { return RoundHalfAwayVec(d, v); },
                                          [](T v) { return keel::round(v); });
             return;
+        case UnaryOp::Exp10:
+            FusedInnerVecLoop<T, Divide>(x, p0, p1, out, n,
+                                         [](auto d, auto v) { return Exp10Vec(d, v); },
+                                         [](T v) { return detail::exp10_scalar(v); });
+            return;
     }
 }
 
