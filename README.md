@@ -2,6 +2,12 @@
 
 **keel_vmath** (`keel::vmath`) is a zero-STL, exception/RTTI-neutral C++20 SIMD and multi-threaded vector math library built on [`keel`](https://github.com/keelcpp/keel) and [Google Highway](https://github.com/google/highway).
 
+## SAST Tools
+
+[![PVS-Studio](https://img.shields.io/badge/PVS--Studio-SAST%20Verified-01a8e5?style=for-the-badge)](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source)
+
+[PVS-Studio](https://pvs-studio.com/pvs-studio/?utm_source=website&utm_medium=github&utm_campaign=open_source) - static code analyzer for Enterprise (C, C++, C#, Go, and Java) and Web (JS and TS) development.
+
 ## Features
 
 - **Full `f32`, `f64`, `c32`, and `c64` vector math**: Trigonometric (`sin`, `cos`, `sincos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `hypot`), degree & $\pi$-scaled (`sind`..`atan2d`, `sinpi`, `cospi`), reciprocal trig, hyperbolic, exponential/logarithmic (`exp`, `exp2`, `expm1`, `log`, `log2`, `log10`, `log1p`), roots/powers, IEEE-754/MATLAB rounding (`ceil`, `floor`, `trunc`, `round`), modulo (`mod`, `rem`), and coordinate transforms (`pol2cart`, `cart2pol`).
