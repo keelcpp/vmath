@@ -1001,6 +1001,205 @@ C dot_conj(const C* a, const C* b, usize n) noexcept {
     });
 }
 
+template <VmathScalar T>
+void add(const T* a, const T* b, T* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) noexcept {
+        for (usize i = s; i < e; ++i) out[i] = a[i] + b[i];
+    }, detail::kCheapMaxWorkers);
+}
+
+template <VmathScalar T>
+void sub(const T* a, const T* b, T* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) noexcept {
+        for (usize i = s; i < e; ++i) out[i] = a[i] - b[i];
+    }, detail::kCheapMaxWorkers);
+}
+
+template <VmathScalar T>
+void mul(const T* a, const T* b, T* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) noexcept {
+        for (usize i = s; i < e; ++i) out[i] = a[i] * b[i];
+    }, detail::kCheapMaxWorkers);
+}
+
+template <VmathScalar T>
+void div(const T* a, const T* b, T* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) noexcept {
+        for (usize i = s; i < e; ++i) out[i] = a[i] / b[i];
+    }, detail::kCheapMaxWorkers);
+}
+
+template <RealScalar T>
+void broadcast_2d_colmajor(
+    BinaryOp op,
+    const T* a, usize ar, usize ac,
+    const T* b, usize br, usize bc,
+    T* out, usize out_r, usize out_c) noexcept {
+    if (out_r == 0 || out_c == 0) return;
+    for (usize c = 0; c < out_c; ++c) {
+        const T* a_col = a + ((ac == 1) ? 0 : c * ar);
+        const T* b_col = b + ((bc == 1) ? 0 : c * br);
+        T* d_col = out + c * out_r;
+        for (usize r = 0; r < out_r; ++r) {
+            const T av = a_col[(ar == 1) ? 0 : r];
+            const T bv = b_col[(br == 1) ? 0 : r];
+            switch (op) {
+                case BinaryOp::Add: d_col[r] = av + bv; break;
+                case BinaryOp::Sub: d_col[r] = av - bv; break;
+                case BinaryOp::Mul: d_col[r] = av * bv; break;
+                case BinaryOp::Div: d_col[r] = av / bv; break;
+            }
+        }
+    }
+}
+
+template <RealScalar T>
+void cumsum(const T* in, T* out, usize n) noexcept {
+    T s = as<T>(0);
+    for (usize i = 0; i < n; ++i) {
+        s += in[i];
+        out[i] = s;
+    }
+}
+
+template <RealScalar T>
+void cumprod(const T* in, T* out, usize n) noexcept {
+    T s = as<T>(1);
+    for (usize i = 0; i < n; ++i) {
+        s *= in[i];
+        out[i] = s;
+    }
+}
+
+template <RealScalar T>
+void cummax_nan(const T* in, T* out, usize n) noexcept {
+    usize i = 0;
+    for (; i < n && keel::is_nan(in[i]); ++i) out[i] = Limits<T>::quiet_nan();
+    if (i == n) return;
+    T best = in[i];
+    out[i++] = best;
+    for (; i < n; ++i) {
+        if (!keel::is_nan(in[i]) && in[i] > best) best = in[i];
+        out[i] = best;
+    }
+}
+
+template <RealScalar T>
+void cummin_nan(const T* in, T* out, usize n) noexcept {
+    usize i = 0;
+    for (; i < n && keel::is_nan(in[i]); ++i) out[i] = Limits<T>::quiet_nan();
+    if (i == n) return;
+    T best = in[i];
+    out[i++] = best;
+    for (; i < n; ++i) {
+        if (!keel::is_nan(in[i]) && in[i] < best) best = in[i];
+        out[i] = best;
+    }
+}
+
+template <RealScalar T>
+T nan_sum(const T* in, usize n) noexcept {
+    T s = as<T>(0);
+    for (usize i = 0; i < n; ++i) {
+        if (!keel::is_nan(in[i])) s += in[i];
+    }
+    return s;
+}
+
+template <RealScalar T>
+NanSumCount<T> nan_sum_count(const T* in, usize n) noexcept {
+    T s = as<T>(0);
+    usize c = 0;
+    for (usize i = 0; i < n; ++i) {
+        if (!keel::is_nan(in[i])) {
+            s += in[i];
+            ++c;
+        }
+    }
+    return {s, c};
+}
+
+template <RealScalar T>
+T nan_min(const T* in, usize n) noexcept {
+    T best = Limits<T>::infinity();
+    bool any_valid = false;
+    for (usize i = 0; i < n; ++i) {
+        if (!keel::is_nan(in[i])) {
+            any_valid = true;
+            if (in[i] < best) best = in[i];
+        }
+    }
+    return any_valid ? best : Limits<T>::quiet_nan();
+}
+
+template <RealScalar T>
+T nan_max(const T* in, usize n) noexcept {
+    T best = -Limits<T>::infinity();
+    bool any_valid = false;
+    for (usize i = 0; i < n; ++i) {
+        if (!keel::is_nan(in[i])) {
+            any_valid = true;
+            if (in[i] > best) best = in[i];
+        }
+    }
+    return any_valid ? best : Limits<T>::quiet_nan();
+}
+
+template <RealScalar T>
+T sum_sq_dev(const T* in, usize n, T mean) noexcept {
+    T ss = as<T>(0);
+    for (usize i = 0; i < n; ++i) {
+        const T dv = in[i] - mean;
+        ss += dv * dv;
+    }
+    return ss;
+}
+
+template <RealScalar T>
+T nan_sum_sq_dev(const T* in, usize n, T mean) noexcept {
+    T ss = as<T>(0);
+    for (usize i = 0; i < n; ++i) {
+        if (!keel::is_nan(in[i])) {
+            const T dv = in[i] - mean;
+            ss += dv * dv;
+        }
+    }
+    return ss;
+}
+
+template <RealScalar T>
+void is_nan_mask(const T* in, u8* out, usize n) noexcept {
+    for (usize i = 0; i < n; ++i) out[i] = keel::is_nan(in[i]) ? u8{1} : u8{0};
+}
+
+template <RealScalar T>
+void is_inf_mask(const T* in, u8* out, usize n) noexcept {
+    for (usize i = 0; i < n; ++i) out[i] = keel::is_inf(in[i]) ? u8{1} : u8{0};
+}
+
+template <RealScalar T>
+void is_finite_mask(const T* in, u8* out, usize n) noexcept {
+    for (usize i = 0; i < n; ++i) out[i] = keel::is_finite(in[i]) ? u8{1} : u8{0};
+}
+
+template <typename T>
+    requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
+bool any_nonzero(const T* in, usize n) noexcept {
+    for (usize i = 0; i < n; ++i) {
+        if (in[i] != as<T>(0)) return true;
+    }
+    return false;
+}
+
+template <typename T>
+    requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
+bool all_nonzero(const T* in, usize n) noexcept {
+    for (usize i = 0; i < n; ++i) {
+        if (in[i] == as<T>(0)) return false;
+    }
+    return true;
+}
+
 // ── Explicit Template Instantiations ─────────────────────────────────────────
 
 template void sin<f32>(const f32*, f32*, usize) noexcept;
@@ -1326,5 +1525,60 @@ template c32 dot<c32>(const c32*, const c32*, usize) noexcept;
 template c64 dot<c64>(const c64*, const c64*, usize) noexcept;
 template c32 dot_conj<c32>(const c32*, const c32*, usize) noexcept;
 template c64 dot_conj<c64>(const c64*, const c64*, usize) noexcept;
+
+template void add<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void add<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void add<c32>(const c32*, const c32*, c32*, usize) noexcept;
+template void add<c64>(const c64*, const c64*, c64*, usize) noexcept;
+template void sub<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void sub<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void sub<c32>(const c32*, const c32*, c32*, usize) noexcept;
+template void sub<c64>(const c64*, const c64*, c64*, usize) noexcept;
+template void mul<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void mul<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void mul<c32>(const c32*, const c32*, c32*, usize) noexcept;
+template void mul<c64>(const c64*, const c64*, c64*, usize) noexcept;
+template void div<f32>(const f32*, const f32*, f32*, usize) noexcept;
+template void div<f64>(const f64*, const f64*, f64*, usize) noexcept;
+template void div<c32>(const c32*, const c32*, c32*, usize) noexcept;
+template void div<c64>(const c64*, const c64*, c64*, usize) noexcept;
+template void broadcast_2d_colmajor<f32>(BinaryOp, const f32*, usize, usize, const f32*, usize, usize, f32*, usize, usize) noexcept;
+template void broadcast_2d_colmajor<f64>(BinaryOp, const f64*, usize, usize, const f64*, usize, usize, f64*, usize, usize) noexcept;
+
+template void cumsum<f32>(const f32*, f32*, usize) noexcept;
+template void cumsum<f64>(const f64*, f64*, usize) noexcept;
+template void cumprod<f32>(const f32*, f32*, usize) noexcept;
+template void cumprod<f64>(const f64*, f64*, usize) noexcept;
+template void cummax_nan<f32>(const f32*, f32*, usize) noexcept;
+template void cummax_nan<f64>(const f64*, f64*, usize) noexcept;
+template void cummin_nan<f32>(const f32*, f32*, usize) noexcept;
+template void cummin_nan<f64>(const f64*, f64*, usize) noexcept;
+
+template f32 nan_sum<f32>(const f32*, usize) noexcept;
+template f64 nan_sum<f64>(const f64*, usize) noexcept;
+template NanSumCount<f32> nan_sum_count<f32>(const f32*, usize) noexcept;
+template NanSumCount<f64> nan_sum_count<f64>(const f64*, usize) noexcept;
+template f32 nan_min<f32>(const f32*, usize) noexcept;
+template f64 nan_min<f64>(const f64*, usize) noexcept;
+template f32 nan_max<f32>(const f32*, usize) noexcept;
+template f64 nan_max<f64>(const f64*, usize) noexcept;
+template f32 sum_sq_dev<f32>(const f32*, usize, f32) noexcept;
+template f64 sum_sq_dev<f64>(const f64*, usize, f64) noexcept;
+template f32 nan_sum_sq_dev<f32>(const f32*, usize, f32) noexcept;
+template f64 nan_sum_sq_dev<f64>(const f64*, usize, f64) noexcept;
+
+template void is_nan_mask<f32>(const f32*, u8*, usize) noexcept;
+template void is_nan_mask<f64>(const f64*, u8*, usize) noexcept;
+template void is_inf_mask<f32>(const f32*, u8*, usize) noexcept;
+template void is_inf_mask<f64>(const f64*, u8*, usize) noexcept;
+template void is_finite_mask<f32>(const f32*, u8*, usize) noexcept;
+template void is_finite_mask<f64>(const f64*, u8*, usize) noexcept;
+
+template bool any_nonzero<f32>(const f32*, usize) noexcept;
+template bool any_nonzero<f64>(const f64*, usize) noexcept;
+template bool any_nonzero<u8>(const u8*, usize) noexcept;
+template bool all_nonzero<f32>(const f32*, usize) noexcept;
+template bool all_nonzero<f64>(const f64*, usize) noexcept;
+template bool all_nonzero<u8>(const u8*, usize) noexcept;
 
 } // namespace keel::vmath

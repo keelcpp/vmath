@@ -773,6 +773,90 @@ void test_pairwise_accuracy_f32() {
     CHECK(keel::abs(as<f64>(got) - exact) < 0.02);
 }
 
+template <typename T>
+void test_binary_broadcast_and_scans_suite() {
+    using C = Complex<T>;
+    const T rtol = IsSame<T, f32> ? as<T>(1e-5f) : as<T>(1e-12);
+    const T atol = IsSame<T, f32> ? as<T>(1e-5f) : as<T>(1e-12);
+
+    constexpr usize kN = 109;
+    Array<T> a(kN), b(kN), out(kN);
+    for (usize i = 0; i < kN; ++i) {
+        a[i] = as<T>(1) + as<T>(i) * as<T>(0.25);
+        b[i] = as<T>(2) + as<T>(i % 7) * as<T>(0.5);
+    }
+    vmath::add(a, b, out);
+    CHECK(near_rel_abs(out[37], a[37] + b[37], rtol, atol));
+    vmath::sub(a, b, out);
+    CHECK(near_rel_abs(out[37], a[37] - b[37], rtol, atol));
+    vmath::mul(a, b, out);
+    CHECK(near_rel_abs(out[37], a[37] * b[37], rtol, atol));
+    vmath::div(a, b, out);
+    CHECK(near_rel_abs(out[37], a[37] / b[37], rtol, atol));
+
+    Array<C> ca(kN), cb(kN), cout(kN);
+    for (usize i = 0; i < kN; ++i) {
+        ca[i] = C(a[i], as<T>(-0.5) * b[i]);
+        cb[i] = C(b[i], as<T>(1.25));
+    }
+    vmath::mul(ca, cb, cout);
+    const C exp_mul = ca[19] * cb[19];
+    CHECK(near_rel_abs(cout[19].re, exp_mul.re, rtol, atol));
+    CHECK(near_rel_abs(cout[19].im, exp_mul.im, rtol, atol));
+    vmath::div(ca, cb, cout);
+    const C exp_div = ca[19] / cb[19];
+    CHECK(near_rel_abs(cout[19].re, exp_div.re, rtol, atol));
+    CHECK(near_rel_abs(cout[19].im, exp_div.im, rtol, atol));
+
+    // 2D broadcast: [5 x 1] + [1 x 7] -> [5 x 7]
+    StaticArray<T, 5> col{as<T>(1), as<T>(2), as<T>(3), as<T>(4), as<T>(5)};
+    StaticArray<T, 7> row{as<T>(10), as<T>(20), as<T>(30), as<T>(40), as<T>(50), as<T>(60), as<T>(70)};
+    StaticArray<T, 35> bmat{};
+    vmath::broadcast_2d_colmajor<T>(vmath::BinaryOp::Add, col.data(), 5, 1, row.data(), 1, 7, bmat.data(), 5, 7);
+    for (usize c = 0; c < 7; ++c) {
+        for (usize r = 0; r < 5; ++r) {
+            CHECK(near_rel_abs(bmat[r + c * 5], col[r] + row[c], rtol, atol));
+        }
+    }
+
+    // Prefix scans + NaN reductions + predicate/boolean scans
+    StaticArray<T, 6> s_in{Limits<T>::quiet_nan(), as<T>(3), as<T>(-1), Limits<T>::quiet_nan(), as<T>(7), as<T>(2)};
+    StaticArray<T, 6> s_cmax{};
+    StaticArray<T, 6> s_cmin{};
+    vmath::cummax_nan(s_in, s_cmax);
+    vmath::cummin_nan(s_in, s_cmin);
+    CHECK(is_nan(s_cmax[0]) && s_cmax[1] == as<T>(3) && s_cmax[3] == as<T>(3) && s_cmax[4] == as<T>(7) && s_cmax[5] == as<T>(7));
+    CHECK(is_nan(s_cmin[0]) && s_cmin[1] == as<T>(3) && s_cmin[2] == as<T>(-1) && s_cmin[3] == as<T>(-1) && s_cmin[5] == as<T>(-1));
+
+    StaticArray<T, 4> p_in{as<T>(1), as<T>(2), as<T>(3), as<T>(4)};
+    StaticArray<T, 4> p_sum{};
+    StaticArray<T, 4> p_prod{};
+    vmath::cumsum(p_in, p_sum);
+    vmath::cumprod(p_in, p_prod);
+    CHECK(p_sum[3] == as<T>(10));
+    CHECK(p_prod[3] == as<T>(24));
+
+    const auto nsc = vmath::nan_sum_count(s_in);
+    CHECK(nsc.count == 4 && near_rel_abs(nsc.sum, as<T>(11), rtol, atol));
+    CHECK(near_rel_abs(vmath::nan_sum(s_in), as<T>(11), rtol, atol));
+    CHECK(vmath::nan_min(s_in) == as<T>(-1));
+    CHECK(vmath::nan_max(s_in) == as<T>(7));
+    CHECK(near_rel_abs(vmath::sum_sq_dev(p_in, as<T>(2.5)), as<T>(5), rtol, atol));
+    CHECK(near_rel_abs(vmath::nan_sum_sq_dev(s_in, as<T>(2.75)), as<T>(32.75), rtol, atol));
+
+    StaticArray<T, 3> pred_in{as<T>(1), Limits<T>::quiet_nan(), Limits<T>::infinity()};
+    StaticArray<u8, 3> m_nan{}, m_inf{}, m_fin{};
+    vmath::is_nan_mask(pred_in.data(), m_nan.data(), 3);
+    vmath::is_inf_mask(pred_in.data(), m_inf.data(), 3);
+    vmath::is_finite_mask(pred_in.data(), m_fin.data(), 3);
+    CHECK(m_nan[0] == 0 && m_nan[1] == 1 && m_nan[2] == 0);
+    CHECK(m_inf[0] == 0 && m_inf[1] == 0 && m_inf[2] == 1);
+    CHECK(m_fin[0] == 1 && m_fin[1] == 0 && m_fin[2] == 0);
+    CHECK(vmath::any_nonzero(m_nan.data(), 3));
+    CHECK(!vmath::all_nonzero(m_nan.data(), 3));
+    CHECK(vmath::all_nonzero(p_in.data(), 4));
+}
+
 } // namespace
 
 int main() {
@@ -789,6 +873,8 @@ int main() {
     test_fused_dsp_and_reductions_suite<f32>();
     test_fused_dsp_and_reductions_suite<f64>();
     test_pairwise_accuracy_f32();
+    test_binary_broadcast_and_scans_suite<f32>();
+    test_binary_broadcast_and_scans_suite<f64>();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);

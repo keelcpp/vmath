@@ -1402,6 +1402,175 @@ template <typename C = void, typename A, typename B, typename S = detail::Deduce
 }
 
 // ============================================================================
+// 9. Elementwise Arithmetic & 2D Column-Major Broadcast Kernels
+// ============================================================================
+
+enum class BinaryOp : u8 {
+    Add = 0,
+    Sub = 1,
+    Mul = 2,
+    Div = 3,
+};
+
+template <VmathScalar T>
+void add(const T* a, const T* b, T* out, usize n) noexcept;
+template <typename T = void, typename A, typename B, typename Out, typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> && detail::ContiguousOut<Out, S>
+inline void add(const A& a, const B& b, Out&& out) noexcept {
+    const auto s = detail::bind_binary<S>(a, b, keel::forward<Out>(out));
+    add<S>(s.a, s.b, s.out, s.n);
+}
+
+template <VmathScalar T>
+void sub(const T* a, const T* b, T* out, usize n) noexcept;
+template <typename T = void, typename A, typename B, typename Out, typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> && detail::ContiguousOut<Out, S>
+inline void sub(const A& a, const B& b, Out&& out) noexcept {
+    const auto s = detail::bind_binary<S>(a, b, keel::forward<Out>(out));
+    sub<S>(s.a, s.b, s.out, s.n);
+}
+
+template <VmathScalar T>
+void mul(const T* a, const T* b, T* out, usize n) noexcept;
+template <typename T = void, typename A, typename B, typename Out, typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> && detail::ContiguousOut<Out, S>
+inline void mul(const A& a, const B& b, Out&& out) noexcept {
+    const auto s = detail::bind_binary<S>(a, b, keel::forward<Out>(out));
+    mul<S>(s.a, s.b, s.out, s.n);
+}
+
+template <VmathScalar T>
+void div(const T* a, const T* b, T* out, usize n) noexcept;
+template <typename T = void, typename A, typename B, typename Out, typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S> && detail::ContiguousOut<Out, S>
+inline void div(const A& a, const B& b, Out&& out) noexcept {
+    const auto s = detail::bind_binary<S>(a, b, keel::forward<Out>(out));
+    div<S>(s.a, s.b, s.out, s.n);
+}
+
+template <RealScalar T>
+void broadcast_2d_colmajor(
+    BinaryOp op,
+    const T* a, usize ar, usize ac,
+    const T* b, usize br, usize bc,
+    T* out, usize out_r, usize out_c) noexcept;
+
+// ============================================================================
+// 10. Prefix Scans, NaN-Skipping Reductions & Predicate/Boolean Scans
+// ============================================================================
+
+template <RealScalar T>
+void cumsum(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void cumsum(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    cumsum<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+void cumprod(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void cumprod(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    cumprod<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+void cummax_nan(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void cummax_nan(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    cummax_nan<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+void cummin_nan(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void cummin_nan(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    cummin_nan<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+struct NanSumCount {
+    T sum;
+    usize count;
+};
+
+template <RealScalar T>
+[[nodiscard]] T nan_sum(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S nan_sum(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return nan_sum<S>(s_in.data(), s_in.size());
+}
+
+template <RealScalar T>
+[[nodiscard]] NanSumCount<T> nan_sum_count(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline NanSumCount<S> nan_sum_count(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return nan_sum_count<S>(s_in.data(), s_in.size());
+}
+
+template <RealScalar T>
+[[nodiscard]] T nan_min(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S nan_min(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return nan_min<S>(s_in.data(), s_in.size());
+}
+
+template <RealScalar T>
+[[nodiscard]] T nan_max(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S nan_max(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return nan_max<S>(s_in.data(), s_in.size());
+}
+
+template <RealScalar T>
+[[nodiscard]] T sum_sq_dev(const T* in, usize n, T mean) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S sum_sq_dev(const In& in, S mean) noexcept {
+    const ArrayRef<S> s_in(in);
+    return sum_sq_dev<S>(s_in.data(), s_in.size(), mean);
+}
+
+template <RealScalar T>
+[[nodiscard]] T nan_sum_sq_dev(const T* in, usize n, T mean) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline S nan_sum_sq_dev(const In& in, S mean) noexcept {
+    const ArrayRef<S> s_in(in);
+    return nan_sum_sq_dev<S>(s_in.data(), s_in.size(), mean);
+}
+
+template <RealScalar T>
+void is_nan_mask(const T* in, u8* out, usize n) noexcept;
+template <RealScalar T>
+void is_inf_mask(const T* in, u8* out, usize n) noexcept;
+template <RealScalar T>
+void is_finite_mask(const T* in, u8* out, usize n) noexcept;
+
+template <typename T>
+    requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
+[[nodiscard]] bool any_nonzero(const T* in, usize n) noexcept;
+
+template <typename T>
+    requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
+[[nodiscard]] bool all_nonzero(const T* in, usize n) noexcept;
+
+// ============================================================================
 // Explicit Template Instantiation Declarations
 // ============================================================================
 
@@ -1728,5 +1897,60 @@ extern template c32 dot<c32>(const c32*, const c32*, usize) noexcept;
 extern template c64 dot<c64>(const c64*, const c64*, usize) noexcept;
 extern template c32 dot_conj<c32>(const c32*, const c32*, usize) noexcept;
 extern template c64 dot_conj<c64>(const c64*, const c64*, usize) noexcept;
+
+extern template void add<f32>(const f32*, const f32*, f32*, usize) noexcept;
+extern template void add<f64>(const f64*, const f64*, f64*, usize) noexcept;
+extern template void add<c32>(const c32*, const c32*, c32*, usize) noexcept;
+extern template void add<c64>(const c64*, const c64*, c64*, usize) noexcept;
+extern template void sub<f32>(const f32*, const f32*, f32*, usize) noexcept;
+extern template void sub<f64>(const f64*, const f64*, f64*, usize) noexcept;
+extern template void sub<c32>(const c32*, const c32*, c32*, usize) noexcept;
+extern template void sub<c64>(const c64*, const c64*, c64*, usize) noexcept;
+extern template void mul<f32>(const f32*, const f32*, f32*, usize) noexcept;
+extern template void mul<f64>(const f64*, const f64*, f64*, usize) noexcept;
+extern template void mul<c32>(const c32*, const c32*, c32*, usize) noexcept;
+extern template void mul<c64>(const c64*, const c64*, c64*, usize) noexcept;
+extern template void div<f32>(const f32*, const f32*, f32*, usize) noexcept;
+extern template void div<f64>(const f64*, const f64*, f64*, usize) noexcept;
+extern template void div<c32>(const c32*, const c32*, c32*, usize) noexcept;
+extern template void div<c64>(const c64*, const c64*, c64*, usize) noexcept;
+extern template void broadcast_2d_colmajor<f32>(BinaryOp, const f32*, usize, usize, const f32*, usize, usize, f32*, usize, usize) noexcept;
+extern template void broadcast_2d_colmajor<f64>(BinaryOp, const f64*, usize, usize, const f64*, usize, usize, f64*, usize, usize) noexcept;
+
+extern template void cumsum<f32>(const f32*, f32*, usize) noexcept;
+extern template void cumsum<f64>(const f64*, f64*, usize) noexcept;
+extern template void cumprod<f32>(const f32*, f32*, usize) noexcept;
+extern template void cumprod<f64>(const f64*, f64*, usize) noexcept;
+extern template void cummax_nan<f32>(const f32*, f32*, usize) noexcept;
+extern template void cummax_nan<f64>(const f64*, f64*, usize) noexcept;
+extern template void cummin_nan<f32>(const f32*, f32*, usize) noexcept;
+extern template void cummin_nan<f64>(const f64*, f64*, usize) noexcept;
+
+extern template f32 nan_sum<f32>(const f32*, usize) noexcept;
+extern template f64 nan_sum<f64>(const f64*, usize) noexcept;
+extern template NanSumCount<f32> nan_sum_count<f32>(const f32*, usize) noexcept;
+extern template NanSumCount<f64> nan_sum_count<f64>(const f64*, usize) noexcept;
+extern template f32 nan_min<f32>(const f32*, usize) noexcept;
+extern template f64 nan_min<f64>(const f64*, usize) noexcept;
+extern template f32 nan_max<f32>(const f32*, usize) noexcept;
+extern template f64 nan_max<f64>(const f64*, usize) noexcept;
+extern template f32 sum_sq_dev<f32>(const f32*, usize, f32) noexcept;
+extern template f64 sum_sq_dev<f64>(const f64*, usize, f64) noexcept;
+extern template f32 nan_sum_sq_dev<f32>(const f32*, usize, f32) noexcept;
+extern template f64 nan_sum_sq_dev<f64>(const f64*, usize, f64) noexcept;
+
+extern template void is_nan_mask<f32>(const f32*, u8*, usize) noexcept;
+extern template void is_nan_mask<f64>(const f64*, u8*, usize) noexcept;
+extern template void is_inf_mask<f32>(const f32*, u8*, usize) noexcept;
+extern template void is_inf_mask<f64>(const f64*, u8*, usize) noexcept;
+extern template void is_finite_mask<f32>(const f32*, u8*, usize) noexcept;
+extern template void is_finite_mask<f64>(const f64*, u8*, usize) noexcept;
+
+extern template bool any_nonzero<f32>(const f32*, usize) noexcept;
+extern template bool any_nonzero<f64>(const f64*, usize) noexcept;
+extern template bool any_nonzero<u8>(const u8*, usize) noexcept;
+extern template bool all_nonzero<f32>(const f32*, usize) noexcept;
+extern template bool all_nonzero<f64>(const f64*, usize) noexcept;
+extern template bool all_nonzero<u8>(const u8*, usize) noexcept;
 
 } // namespace keel::vmath
