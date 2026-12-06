@@ -855,6 +855,26 @@ void test_binary_broadcast_and_scans_suite() {
     CHECK(vmath::any_nonzero(m_nan.data(), 3));
     CHECK(!vmath::all_nonzero(m_nan.data(), 3));
     CHECK(vmath::all_nonzero(p_in.data(), 4));
+
+    // sum_sq_diff + gather/scatter/compact_mask + conj_scale + max_abs_imag + trunc convert
+    StaticArray<T, 4> p_ref{as<T>(0), as<T>(2), as<T>(5), as<T>(1)};
+    CHECK(near_rel_abs(vmath::sum_sq_diff(p_in, p_ref), as<T>(14), rtol, atol));
+
+    StaticArray<i32, 3> g_idx{3, 0, 2};
+    StaticArray<T, 3> g_out{};
+    vmath::gather(ArrayRef<T>(p_in.data(), 4), ArrayRef<i32>(g_idx.data(), 3), MutArrayRef<T>(g_out.data(), 3));
+    CHECK(g_out[0] == as<T>(4) && g_out[1] == as<T>(1) && g_out[2] == as<T>(3));
+
+    StaticArray<u8, 4> keep{1, 0, 1, 1};
+    StaticArray<T, 4> comp{};
+    const usize cw = vmath::compact_mask(ArrayRef<T>(p_in.data(), 4), ArrayRef<u8>(keep.data(), 4), MutArrayRef<T>(comp.data(), 4));
+    CHECK(cw == 3 && comp[0] == as<T>(1) && comp[1] == as<T>(3) && comp[2] == as<T>(4));
+
+    StaticArray<Complex<T>, 2> cs_in{Complex<T>(as<T>(2), as<T>(-4)), Complex<T>(as<T>(-6), as<T>(8))};
+    CHECK(vmath::max_abs_imag(cs_in.data(), 2) == as<T>(8));
+    vmath::conj_scale(cs_in.data(), as<T>(0.5), cs_in.data(), 2);
+    CHECK(cs_in[0].re == as<T>(1) && cs_in[0].im == as<T>(2));
+    CHECK(cs_in[1].re == as<T>(-3) && cs_in[1].im == as<T>(-4));
 }
 
 } // namespace

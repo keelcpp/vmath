@@ -1697,4 +1697,101 @@ void i16_to_unit_f64(const i16* in, f64* out, usize n) noexcept {
     }, detail::kCheapMaxWorkers);
 }
 
+namespace {
+template <typename DstInt, typename SrcFloat>
+void trunc_clamp_portable_loop(const SrcFloat* in, DstInt* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        constexpr f64 lo = as<f64>(Limits<DstInt>::kMin);
+        constexpr f64 hi = as<f64>(Limits<DstInt>::kMax);
+        for (usize i = s; i < e; ++i) {
+            if (keel::is_nan(in[i])) {
+                out[i] = as<DstInt>(0);
+            } else {
+                const f64 t = keel::trunc(as<f64>(in[i]));
+                if (t <= lo) out[i] = Limits<DstInt>::kMin;
+                else if (t >= hi) out[i] = Limits<DstInt>::kMax;
+                else out[i] = as<DstInt>(t);
+            }
+        }
+    }, detail::kCheapMaxWorkers);
+}
+} // namespace
+
+template <> void convert<f64, i32>(const f64* in, i32* out, usize n) noexcept { trunc_clamp_portable_loop(in, out, n); }
+template <> void convert<f64, u32>(const f64* in, u32* out, usize n) noexcept { trunc_clamp_portable_loop(in, out, n); }
+template <> void convert<f64, i64>(const f64* in, i64* out, usize n) noexcept { trunc_clamp_portable_loop(in, out, n); }
+template <> void convert<f64, u64>(const f64* in, u64* out, usize n) noexcept { trunc_clamp_portable_loop(in, out, n); }
+template <> void convert<f32, i32>(const f32* in, i32* out, usize n) noexcept { trunc_clamp_portable_loop(in, out, n); }
+template <> void convert<f32, u32>(const f32* in, u32* out, usize n) noexcept { trunc_clamp_portable_loop(in, out, n); }
+
+template <> void nonzero_to_u8<f32>(const f32* in, u8* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = (in[i] != 0.0f) ? 1u : 0u;
+    }, detail::kCheapMaxWorkers);
+}
+template <> void nonzero_to_u8<f64>(const f64* in, u8* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = (in[i] != 0.0) ? 1u : 0u;
+    }, detail::kCheapMaxWorkers);
+}
+
+template <> f32 max_abs_imag<c32>(const c32* in, usize n) noexcept {
+    f32 mx = 0.0f;
+    for (usize i = 0; i < n; ++i) {
+        const f32 a = keel::abs(in[i].im);
+        if (keel::is_nan(a)) return a;
+        if (a > mx) mx = a;
+    }
+    return mx;
+}
+template <> f64 max_abs_imag<c64>(const c64* in, usize n) noexcept {
+    f64 mx = 0.0;
+    for (usize i = 0; i < n; ++i) {
+        const f64 a = keel::abs(in[i].im);
+        if (keel::is_nan(a)) return a;
+        if (a > mx) mx = a;
+    }
+    return mx;
+}
+
+template <> void conj_scale<c32>(const c32* in, f32 scale, c32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = c32(in[i].re * scale, -in[i].im * scale);
+    }, detail::kCheapMaxWorkers);
+}
+template <> void conj_scale<c64>(const c64* in, f64 scale, c64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = c64(in[i].re * scale, -in[i].im * scale);
+    }, detail::kCheapMaxWorkers);
+}
+
+template <> f32 sum_sq_diff<f32>(const f32* a, const f32* b, usize n) noexcept {
+    f32 acc = 0.0f;
+    for (usize i = 0; i < n; ++i) { const f32 d = a[i] - b[i]; acc += d * d; }
+    return acc;
+}
+template <> f64 sum_sq_diff<f64>(const f64* a, const f64* b, usize n) noexcept {
+    f64 acc = 0.0;
+    for (usize i = 0; i < n; ++i) { const f64 d = a[i] - b[i]; acc += d * d; }
+    return acc;
+}
+template <> f32 sum_sq_diff<c32>(const c32* a, const c32* b, usize n) noexcept {
+    f32 acc = 0.0f;
+    for (usize i = 0; i < n; ++i) {
+        const f32 dr = a[i].re - b[i].re;
+        const f32 di = a[i].im - b[i].im;
+        acc += dr * dr + di * di;
+    }
+    return acc;
+}
+template <> f64 sum_sq_diff<c64>(const c64* a, const c64* b, usize n) noexcept {
+    f64 acc = 0.0;
+    for (usize i = 0; i < n; ++i) {
+        const f64 dr = a[i].re - b[i].re;
+        const f64 di = a[i].im - b[i].im;
+        acc += dr * dr + di * di;
+    }
+    return acc;
+}
+
 } // namespace keel::vmath

@@ -487,8 +487,86 @@ void I16ToUnitF64Loop(const i16* HWY_RESTRICT in, f64* HWY_RESTRICT out, usize n
     for (; i < n; ++i) out[i] = (as<f64>(in[i]) + 32768.0) / 65535.0;
 }
 
+template <typename DstInt, typename SrcFloat>
+HWY_INLINE DstInt TruncClampScalar(SrcFloat v) noexcept {
+    if (keel::is_nan(v)) return as<DstInt>(0);
+    const f64 t = keel::trunc(as<f64>(v));
+    constexpr f64 lo = as<f64>(Limits<DstInt>::kMin);
+    constexpr f64 hi = as<f64>(Limits<DstInt>::kMax);
+    if (t <= lo) return Limits<DstInt>::kMin;
+    if (t >= hi) return Limits<DstInt>::kMax;
+    return as<DstInt>(t);
+}
+
+void TruncF64ToI32Loop(const f64* HWY_RESTRICT in, i32* HWY_RESTRICT out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f64> d;
+    const hn::Rebind<i32, decltype(d)> di32;
+    const auto zero = hn::Zero(d);
+    const auto lo = hn::Set(d, as<f64>(Limits<i32>::kMin));
+    const auto hi = hn::Set(d, as<f64>(Limits<i32>::kMax));
+    const usize lanes = hn::Lanes(d);
+    for (; i + lanes <= n; i += lanes) {
+        auto v = hn::LoadU(d, in + i);
+        v = hn::IfThenElse(hn::IsNaN(v), zero, v);
+        v = hn::Min(hn::Max(hn::Trunc(v), lo), hi);
+        hn::StoreU(hn::DemoteTo(di32, v), di32, out + i);
+    }
+#endif
+    for (; i < n; ++i) out[i] = TruncClampScalar<i32>(in[i]);
+}
+
+void TruncF64ToU32Loop(const f64* HWY_RESTRICT in, u32* HWY_RESTRICT out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f64> d;
+    const hn::Rebind<u32, decltype(d)> du32;
+    const auto zero = hn::Zero(d);
+    const auto hi = hn::Set(d, as<f64>(Limits<u32>::kMax));
+    const usize lanes = hn::Lanes(d);
+    for (; i + lanes <= n; i += lanes) {
+        auto v = hn::LoadU(d, in + i);
+        v = hn::IfThenElse(hn::IsNaN(v), zero, v);
+        v = hn::Min(hn::Max(hn::Trunc(v), zero), hi);
+        hn::StoreU(hn::DemoteTo(du32, v), du32, out + i);
+    }
+#endif
+    for (; i < n; ++i) out[i] = TruncClampScalar<u32>(in[i]);
+}
+
+template <RealScalar T>
+void NonzeroToU8Loop(const T* HWY_RESTRICT in, u8* HWY_RESTRICT out, usize n) {
+    for (usize i = 0; i < n; ++i) out[i] = (in[i] != as<T>(0)) ? 1u : 0u;
+}
+
+template <RealScalar T>
+T SumSqDiffRealLoop(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, usize n) {
+    usize i = 0;
+    T acc_s = as<T>(0);
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<T> d;
+    const usize lanes = hn::Lanes(d);
+    auto acc = hn::Zero(d);
+    for (; i + lanes <= n; i += lanes) {
+        const auto diff = hn::Sub(hn::LoadU(d, a + i), hn::LoadU(d, b + i));
+        acc = hn::MulAdd(diff, diff, acc);
+    }
+    acc_s = hn::ReduceSum(d, acc);
+#endif
+    for (; i < n; ++i) {
+        const T diff = a[i] - b[i];
+        acc_s += diff * diff;
+    }
+    return acc_s;
+}
+
 void LogicalF32Loop(const u8* in, f32* out, usize n) { LogicalToFloatLoop<f32>(in, out, n); }
 void LogicalF64Loop(const u8* in, f64* out, usize n) { LogicalToFloatLoop<f64>(in, out, n); }
+void NonzeroF32Loop(const f32* in, u8* out, usize n) { NonzeroToU8Loop<f32>(in, out, n); }
+void NonzeroF64Loop(const f64* in, u8* out, usize n) { NonzeroToU8Loop<f64>(in, out, n); }
+f32 SumSqDiffF32Loop(const f32* a, const f32* b, usize n) { return SumSqDiffRealLoop<f32>(a, b, n); }
+f64 SumSqDiffF64Loop(const f64* a, const f64* b, usize n) { return SumSqDiffRealLoop<f64>(a, b, n); }
 void PackC32Loop(const f32* re, const f32* im, c32* out, usize n) { PackComplexLoop<f32>(re, im, out, n); }
 void PackC64Loop(const f64* re, const f64* im, c64* out, usize n) { PackComplexLoop<f64>(re, im, out, n); }
 void PackRealC32Loop(const f32* re, c32* out, usize n) { PackComplexRealLoop<f32>(re, out, n); }
@@ -535,6 +613,12 @@ HWY_EXPORT(UnpackC64Loop);
 HWY_EXPORT(U8ToUnitF64Loop);
 HWY_EXPORT(U16ToUnitF64Loop);
 HWY_EXPORT(I16ToUnitF64Loop);
+HWY_EXPORT(TruncF64ToI32Loop);
+HWY_EXPORT(TruncF64ToU32Loop);
+HWY_EXPORT(NonzeroF32Loop);
+HWY_EXPORT(NonzeroF64Loop);
+HWY_EXPORT(SumSqDiffF32Loop);
+HWY_EXPORT(SumSqDiffF64Loop);
 
 namespace {
 inline constexpr usize kConvertThreshold = 32u * 1024u;
@@ -776,6 +860,122 @@ void i16_to_unit_f64(const i16* in, f64* out, usize n) noexcept {
     detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
         HWY_DYNAMIC_DISPATCH(I16ToUnitF64Loop)(in + s, out + s, e - s);
     }, detail::kCheapMaxWorkers);
+}
+
+namespace {
+template <typename DstInt, typename SrcFloat>
+inline DstInt trunc_clamp_portable(SrcFloat v) noexcept {
+    if (keel::is_nan(v)) return as<DstInt>(0);
+    const f64 t = keel::trunc(as<f64>(v));
+    constexpr f64 lo = as<f64>(Limits<DstInt>::kMin);
+    constexpr f64 hi = as<f64>(Limits<DstInt>::kMax);
+    if (t <= lo) return Limits<DstInt>::kMin;
+    if (t >= hi) return Limits<DstInt>::kMax;
+    return as<DstInt>(t);
+}
+} // namespace
+
+template <>
+void convert<f64, i32>(const f64* in, i32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(TruncF64ToI32Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void convert<f64, u32>(const f64* in, u32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(TruncF64ToU32Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void convert<f64, i64>(const f64* in, i64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = trunc_clamp_portable<i64>(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void convert<f64, u64>(const f64* in, u64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = trunc_clamp_portable<u64>(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void convert<f32, i32>(const f32* in, i32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = trunc_clamp_portable<i32>(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void convert<f32, u32>(const f32* in, u32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = trunc_clamp_portable<u32>(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+
+template <>
+void nonzero_to_u8<f32>(const f32* in, u8* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(NonzeroF32Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void nonzero_to_u8<f64>(const f64* in, u8* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(NonzeroF64Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+
+template <>
+f32 max_abs_imag<c32>(const c32* in, usize n) noexcept {
+    f32 mx = 0.0f;
+    for (usize i = 0; i < n; ++i) {
+        const f32 a = keel::abs(in[i].im);
+        if (keel::is_nan(a)) return a;
+        if (a > mx) mx = a;
+    }
+    return mx;
+}
+template <>
+f64 max_abs_imag<c64>(const c64* in, usize n) noexcept {
+    f64 mx = 0.0;
+    for (usize i = 0; i < n; ++i) {
+        const f64 a = keel::abs(in[i].im);
+        if (keel::is_nan(a)) return a;
+        if (a > mx) mx = a;
+    }
+    return mx;
+}
+
+template <>
+void conj_scale<c32>(const c32* in, f32 scale, c32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = c32(in[i].re * scale, -in[i].im * scale);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void conj_scale<c64>(const c64* in, f64 scale, c64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = c64(in[i].re * scale, -in[i].im * scale);
+    }, detail::kCheapMaxWorkers);
+}
+
+template <>
+f32 sum_sq_diff<f32>(const f32* a, const f32* b, usize n) noexcept {
+    return HWY_DYNAMIC_DISPATCH(SumSqDiffF32Loop)(a, b, n);
+}
+template <>
+f64 sum_sq_diff<f64>(const f64* a, const f64* b, usize n) noexcept {
+    return HWY_DYNAMIC_DISPATCH(SumSqDiffF64Loop)(a, b, n);
+}
+template <>
+f32 sum_sq_diff<c32>(const c32* a, const c32* b, usize n) noexcept {
+    return HWY_DYNAMIC_DISPATCH(SumSqDiffF32Loop)(
+        reinterpret_cast<const f32*>(a), reinterpret_cast<const f32*>(b), 2u * n);
+}
+template <>
+f64 sum_sq_diff<c64>(const c64* a, const c64* b, usize n) noexcept {
+    return HWY_DYNAMIC_DISPATCH(SumSqDiffF64Loop)(
+        reinterpret_cast<const f64*>(a), reinterpret_cast<const f64*>(b), 2u * n);
 }
 
 } // namespace keel::vmath

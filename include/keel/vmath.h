@@ -2007,4 +2007,63 @@ void u8_to_unit_f64(const u8* in, f64* out, usize n) noexcept;
 void u16_to_unit_f64(const u16* in, f64* out, usize n) noexcept;
 void i16_to_unit_f64(const i16* in, f64* out, usize n) noexcept;
 
+// Nonzero float -> u8 (0 or 1) binarization
+template <RealScalar T>
+void nonzero_to_u8(const T* in, u8* out, usize n) noexcept;
+
+// Complex max |imag|, scaled conjugate, and real/complex sum of squared differences
+template <ComplexScalar C>
+[[nodiscard]] RealOf<C> max_abs_imag(const C* in, usize n) noexcept;
+
+template <ComplexScalar C>
+void conj_scale(const C* in, RealOf<C> scale, C* out, usize n) noexcept;
+
+template <VmathScalar T>
+[[nodiscard]] RealOf<T> sum_sq_diff(const T* a, const T* b, usize n) noexcept;
+
+template <typename T = void, typename A, typename B, typename S = detail::DeduceElem<T, A>>
+    requires VmathScalar<S> && detail::ContiguousIn<A, S> && detail::ContiguousIn<B, S>
+[[nodiscard]] inline RealOf<S> sum_sq_diff(const A& a, const B& b) noexcept {
+    const auto s = detail::bind_binary_in<S>(a, b);
+    return sum_sq_diff<S>(s.a, s.b, s.n);
+}
+
+// Indexed gather, scatter, and u8-mask compaction
+template <typename T, typename Idx>
+inline void gather(ArrayRef<T> src, ArrayRef<Idx> indices, MutArrayRef<T> out) noexcept {
+    const usize n = (indices.size() < out.size()) ? indices.size() : out.size();
+    const T* sp = src.data();
+    const Idx* ip = indices.data();
+    T* dp = out.data();
+    for (usize i = 0u; i < n; ++i) {
+        dp[i] = sp[as<usize>(ip[i])];
+    }
+}
+
+template <typename T, typename Idx>
+inline void scatter(ArrayRef<T> src, ArrayRef<Idx> indices, MutArrayRef<T> out) noexcept {
+    const usize n = (src.size() < indices.size()) ? src.size() : indices.size();
+    const T* sp = src.data();
+    const Idx* ip = indices.data();
+    T* dp = out.data();
+    for (usize i = 0u; i < n; ++i) {
+        dp[as<usize>(ip[i])] = sp[i];
+    }
+}
+
+template <typename T>
+inline usize compact_mask(ArrayRef<T> src, ArrayRef<u8> keep, MutArrayRef<T> out) noexcept {
+    const usize n = (src.size() < keep.size()) ? src.size() : keep.size();
+    const T* sp = src.data();
+    const u8* kp = keep.data();
+    T* dp = out.data();
+    usize w = 0u;
+    for (usize i = 0u; i < n; ++i) {
+        if (kp[i] != 0u) {
+            dp[w++] = sp[i];
+        }
+    }
+    return w;
+}
+
 } // namespace keel::vmath
