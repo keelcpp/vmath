@@ -60,7 +60,9 @@ if(KEEL_VMATH_WITH_HIGHWAY)
     endif()
 endif()
 
-set(KEEL_VMATH_SOURCES)
+set(KEEL_VMATH_SOURCES
+    src/vmath_order_stats.cpp
+)
 if(KEEL_VMATH_WITH_HIGHWAY)
     list(APPEND KEEL_VMATH_SOURCES
         src/vmath_trig_highway.cpp

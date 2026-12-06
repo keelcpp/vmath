@@ -1,0 +1,276 @@
+#include "keel/algo.h"
+#include "keel/arena.h"
+#include "keel/atomic.h"
+#include "keel/core.h"
+#include "keel/math.h"
+#include "keel/memory.h"
+#include "keel/thread_pool.h"
+#include "keel/vmath.h"
+
+namespace keel::vmath {
+
+f64 slice_quantile(f64* s, usize n, f64 p) noexcept {
+    if (n == 0) return Limits<f64>::quiet_nan();
+    if (n == 1) return s[0];
+    const f64 q = p * as<f64>(n) + 0.5;
+    if (q <= 1.0) return *keel::min_element(s, s + n);
+    if (q >= as<f64>(n)) return *keel::max_element(s, s + n);
+    const usize lo = as<usize>(keel::floor(q)) - 1u;
+    const f64 frac = q - keel::floor(q);
+    keel::nth_element(s, s + lo, s + n);
+    const f64 a = s[lo];
+    const f64 b = *keel::min_element(s + lo + 1u, s + n);
+    return a + frac * (b - a);
+}
+
+namespace {
+
+inline constexpr u64 encode_ord_f64(f64 v) noexcept {
+    const u64 u = keel::bit_cast<u64>(v);
+    const u64 mask = ((u >> 63u) != 0ULL) ? 0xFFFFFFFFFFFFFFFFULL : 0x8000000000000000ULL;
+    return u ^ mask;
+}
+
+inline constexpr f64 decode_ord_f64(u64 k) noexcept {
+    const u64 mask = ((k >> 63u) != 0ULL) ? 0x8000000000000000ULL : 0xFFFFFFFFFFFFFFFFULL;
+    return keel::bit_cast<f64>(k ^ mask);
+}
+
+struct alignas(kCacheLineSize) SelectThreadHist {
+    usize h[65536];
+    u64 min_k;
+    u64 max_k;
+};
+
+void select_rank_pair_from_hist0(
+    const f64* src,
+    usize n,
+    const usize* hist0,
+    usize rank,
+    bool want_next,
+    SelectThreadHist* work,
+    u32 req_threads,
+    ArenaTemp& scratch,
+    f64& out_lo,
+    f64& out_hi,
+    bool& got_both
+) noexcept {
+    got_both = false;
+    usize cum = 0;
+    usize b0 = 0;
+    for (; b0 < 65536u; ++b0) {
+        if (cum + hist0[b0] > rank) break;
+        cum += hist0[b0];
+    }
+    usize rem = rank - cum;
+    usize cnt = hist0[b0];
+    u64 prefix_val = as<u64>(b0) << 48u;
+    u32 shift = 48u;
+
+    constexpr usize kGatherCutoff = 32768u;
+
+    while (true) {
+        if (cnt <= kGatherCutoff) {
+            usize t_counts[16]{};
+            usize t_offs[16]{};
+            auto sub = scratch.alloc_slice<u64>(cnt, kCacheLineSize);
+            const u64 target_prefix = prefix_val >> shift;
+
+            keel::parallel_team(req_threads, [&](u32 tid, u32 nt, TeamBarrier& barrier) noexcept {
+                u32 sense = 0u;
+                const usize chunk = (n + as<usize>(nt) - 1u) / as<usize>(nt);
+                const usize c0 = keel::min(n, as<usize>(tid) * chunk);
+                const usize c1 = keel::min(n, c0 + chunk);
+
+                usize my_cnt = 0;
+                for (usize i = c0; i < c1; ++i) {
+                    const u64 k = encode_ord_f64(src[i]);
+                    if ((k >> shift) == target_prefix) ++my_cnt;
+                }
+                t_counts[tid] = my_cnt;
+                barrier.wait(sense);
+                if (tid == 0u) {
+                    usize s = 0;
+                    for (u32 t = 0; t < nt; ++t) {
+                        t_offs[t] = s;
+                        s += t_counts[t];
+                    }
+                }
+                barrier.wait(sense);
+                if (my_cnt > 0) {
+                    u64* dst = sub.data() + t_offs[tid];
+                    usize pos = 0;
+                    for (usize i = c0; i < c1; ++i) {
+                        const u64 k = encode_ord_f64(src[i]);
+                        if ((k >> shift) == target_prefix) dst[pos++] = k;
+                    }
+                }
+            });
+
+            keel::nth_element(sub.data(), sub.data() + rem, sub.data() + cnt);
+            out_lo = decode_ord_f64(sub[rem]);
+            if (want_next && rem + 1u < cnt) {
+                const u64 next_k = *keel::min_element(sub.data() + rem + 1u, sub.data() + cnt);
+                out_hi = decode_ord_f64(next_k);
+                got_both = true;
+            }
+            return;
+        }
+
+        if (shift == 0u) {
+            out_lo = decode_ord_f64(prefix_val);
+            if (want_next && rem + 1u < cnt) {
+                out_hi = out_lo;
+                got_both = true;
+            }
+            return;
+        }
+
+        const u32 next_shift = shift - 16u;
+        const u64 target_prefix = prefix_val >> shift;
+        u64 global_min = 0xFFFFFFFFFFFFFFFFULL;
+        u64 global_max = 0ULL;
+
+        keel::parallel_team(req_threads, [&](u32 tid, u32 nt, TeamBarrier& barrier) noexcept {
+            u32 sense = 0u;
+            const usize chunk = (n + as<usize>(nt) - 1u) / as<usize>(nt);
+            const usize c0 = keel::min(n, as<usize>(tid) * chunk);
+            const usize c1 = keel::min(n, c0 + chunk);
+
+            SelectThreadHist& my = work[tid];
+            keel::mem_zero(my.h, sizeof(my.h));
+            u64 lmin = 0xFFFFFFFFFFFFFFFFULL;
+            u64 lmax = 0ULL;
+
+            for (usize i = c0; i < c1; ++i) {
+                const u64 k = encode_ord_f64(src[i]);
+                if ((k >> shift) == target_prefix) {
+                    my.h[as<usize>((k >> next_shift) & 0xFFFFULL)] += 1u;
+                    if (k < lmin) lmin = k;
+                    if (k > lmax) lmax = k;
+                }
+            }
+            my.min_k = lmin;
+            my.max_k = lmax;
+            barrier.wait(sense);
+            if (tid == 0u) {
+                for (u32 t = 0; t < nt; ++t) {
+                    if (work[t].min_k < global_min) global_min = work[t].min_k;
+                    if (work[t].max_k > global_max) global_max = work[t].max_k;
+                    if (t > 0u) {
+                        for (usize b = 0; b < 65536u; ++b) work[0].h[b] += work[t].h[b];
+                    }
+                }
+            }
+        });
+
+        if (global_min == global_max) {
+            out_lo = decode_ord_f64(global_min);
+            if (want_next && rem + 1u < cnt) {
+                out_hi = out_lo;
+                got_both = true;
+            }
+            return;
+        }
+
+        usize sub_cum = 0;
+        usize b_next = 0;
+        for (; b_next < 65536u; ++b_next) {
+            if (sub_cum + work[0].h[b_next] > rem) break;
+            sub_cum += work[0].h[b_next];
+        }
+        rem -= sub_cum;
+        cnt = work[0].h[b_next];
+        prefix_val |= (as<u64>(b_next) << next_shift);
+        shift = next_shift;
+    }
+}
+
+} // namespace
+
+f64 median_readonly(const f64* src, usize n) noexcept {
+    if (n == 0) return Limits<f64>::quiet_nan();
+    if (n == 1) return src[0];
+
+    const u32 hw = keel::hardware_concurrency();
+    if (n < 65536u || hw <= 1u || keel::in_parallel_region()) {
+        for (usize i = 0; i < n; ++i) {
+            if (keel::is_nan(src[i])) return Limits<f64>::quiet_nan();
+        }
+        ArenaTemp scratch = keel::get_scratch();
+        auto buf = scratch.copy_slice(ArrayRef<f64>(src, n));
+        f64* data = buf.data();
+        const usize mid = n / 2u;
+        keel::nth_element(data, data + mid, data + n);
+        if ((n & 1u) != 0u) return data[mid];
+        const f64 upper = data[mid];
+        const f64 lower = *keel::max_element(data, data + mid);
+        return 0.5 * (lower + upper);
+    }
+
+    const u32 req_threads = keel::min<u32>(hw, 8u);
+    ArenaTemp scratch = keel::get_scratch();
+    auto work_slice = scratch.alloc_slice<SelectThreadHist>(as<usize>(req_threads), kCacheLineSize);
+    auto hist0_slice = scratch.alloc_slice<usize>(65536u, kCacheLineSize);
+    SelectThreadHist* work = work_slice.data();
+    usize* hist0 = hist0_slice.data();
+
+    Atomic<u32> has_nan{0u};
+
+    keel::parallel_team(req_threads, [&](u32 tid, u32 nt, TeamBarrier& barrier) noexcept {
+        u32 sense = 0u;
+        const usize chunk = (n + as<usize>(nt) - 1u) / as<usize>(nt);
+        const usize c0 = keel::min(n, as<usize>(tid) * chunk);
+        const usize c1 = keel::min(n, c0 + chunk);
+
+        SelectThreadHist& my = work[tid];
+        keel::mem_zero(my.h, sizeof(my.h));
+        bool local_nan = false;
+
+        for (usize i = c0; i < c1; ++i) {
+            const u64 u = keel::bit_cast<u64>(src[i]);
+            if ((u << 1u) > 0xFFE0000000000000ULL) {
+                local_nan = true;
+                break;
+            }
+            const u64 k = encode_ord_f64(src[i]);
+            my.h[as<usize>(k >> 48u)] += 1u;
+        }
+        if (local_nan) has_nan.store(1u, MemoryOrder::Relaxed);
+        barrier.wait(sense);
+        if (has_nan.load(MemoryOrder::Relaxed) != 0u) return;
+
+        const usize b_chunk = (65536u + as<usize>(nt) - 1u) / as<usize>(nt);
+        const usize b0 = keel::min<usize>(65536u, as<usize>(tid) * b_chunk);
+        const usize b1 = keel::min<usize>(65536u, b0 + b_chunk);
+        for (usize b = b0; b < b1; ++b) {
+            usize s = 0;
+            for (u32 t = 0; t < nt; ++t) s += work[t].h[b];
+            hist0[b] = s;
+        }
+    });
+
+    if (has_nan.load(MemoryOrder::Relaxed) != 0u) return Limits<f64>::quiet_nan();
+
+    if ((n & 1u) != 0u) {
+        f64 lo = 0.0;
+        f64 hi = 0.0;
+        bool both = false;
+        select_rank_pair_from_hist0(src, n, hist0, n / 2u, false, work, req_threads, scratch, lo, hi, both);
+        return lo;
+    }
+
+    const usize rank_lo = n / 2u - 1u;
+    f64 lo = 0.0;
+    f64 hi = 0.0;
+    bool both = false;
+    select_rank_pair_from_hist0(src, n, hist0, rank_lo, true, work, req_threads, scratch, lo, hi, both);
+    if (both) return 0.5 * (lo + hi);
+
+    f64 dummy = 0.0;
+    bool dummy_both = false;
+    select_rank_pair_from_hist0(src, n, hist0, rank_lo + 1u, false, work, req_threads, scratch, hi, dummy, dummy_both);
+    return 0.5 * (lo + hi);
+}
+
+} // namespace keel::vmath

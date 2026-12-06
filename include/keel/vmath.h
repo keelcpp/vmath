@@ -1953,4 +1953,14 @@ extern template bool all_nonzero<f32>(const f32*, usize) noexcept;
 extern template bool all_nonzero<f64>(const f64*, usize) noexcept;
 extern template bool all_nonzero<u8>(const u8*, usize) noexcept;
 
+// Order statistics & parallel radix-selection median (f64)
+[[nodiscard]] f64 slice_quantile(f64* s, usize n, f64 p) noexcept;
+[[nodiscard]] inline f64 slice_quantile(MutArrayRef<f64> s, f64 p) noexcept {
+    return slice_quantile(s.data(), s.size(), p);
+}
+[[nodiscard]] f64 median_readonly(const f64* src, usize n) noexcept;
+[[nodiscard]] inline f64 median_readonly(ArrayRef<f64> src) noexcept {
+    return median_readonly(src.data(), src.size());
+}
+
 } // namespace keel::vmath
