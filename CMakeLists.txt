@@ -72,6 +72,7 @@ if(KEEL_VMATH_WITH_HIGHWAY)
         src/vmath_dsp_highway.cpp
         src/vmath_binary_highway.cpp
         src/vmath_scan_highway.cpp
+        src/vmath_convert_highway.cpp
     )
 else()
     list(APPEND KEEL_VMATH_SOURCES

@@ -1963,4 +1963,48 @@ extern template bool all_nonzero<u8>(const u8*, usize) noexcept;
     return median_readonly(src.data(), src.size());
 }
 
+// 1-D histogram edge uniformity check & binning (last bin right-closed)
+[[nodiscard]] bool edges_are_uniform(const f64* edges, usize n_edges, f64& out_step) noexcept;
+void histcounts_1d(
+    const f64* x,
+    usize n,
+    const f64* edges,
+    usize n_edges,
+    f64* counts_out,
+    usize* bin_idx_out = nullptr
+) noexcept;
+
+// Numeric array conversions, saturating round casts, complex pack/unpack & unit-range scaling
+template <typename Src, typename Dst>
+void convert(const Src* in, Dst* out, usize n) noexcept;
+
+template <typename Src, typename Dst>
+inline void convert(ArrayRef<Src> in, MutArrayRef<Dst> out) noexcept {
+    const usize n = (in.size() < out.size()) ? in.size() : out.size();
+    if constexpr (IsSame<Src, Dst>) {
+        for (usize i = 0u; i < n; ++i) out[i] = in[i];
+    } else {
+        convert<Src, Dst>(in.data(), out.data(), n);
+    }
+}
+
+template <RealScalar T>
+void logical_to_float(const u8* in, T* out, usize n) noexcept;
+
+template <typename DstInt>
+void convert_saturate_round(const f64* in, DstInt* out, usize n) noexcept;
+
+template <RealScalar T>
+void pack_complex(const T* re, const T* im, Complex<T>* out, usize n) noexcept;
+
+template <RealScalar T>
+void pack_complex_real(const T* re, Complex<T>* out, usize n) noexcept;
+
+template <RealScalar T>
+void unpack_complex(const Complex<T>* in, T* out_re, T* out_im, usize n) noexcept;
+
+void u8_to_unit_f64(const u8* in, f64* out, usize n) noexcept;
+void u16_to_unit_f64(const u16* in, f64* out, usize n) noexcept;
+void i16_to_unit_f64(const i16* in, f64* out, usize n) noexcept;
+
 } // namespace keel::vmath

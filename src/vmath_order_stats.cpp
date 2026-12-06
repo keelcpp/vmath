@@ -273,4 +273,88 @@ f64 median_readonly(const f64* src, usize n) noexcept {
     return 0.5 * (lo + hi);
 }
 
+bool edges_are_uniform(const f64* edges, usize n_edges, f64& out_step) noexcept {
+    if (n_edges < 3u) return false;
+    const f64 step = edges[1] - edges[0];
+    if (!(step > 0.0)) return false;
+    const f64 tol = keel::abs(step) * 1e-12;
+    for (usize i = 2u; i < n_edges; ++i) {
+        const f64 g = edges[i] - edges[i - 1u];
+        if (keel::abs(g - step) > tol) return false;
+    }
+    out_step = step;
+    return true;
+}
+
+void histcounts_1d(
+    const f64* x,
+    usize n,
+    const f64* edges,
+    usize n_edges,
+    f64* counts_out,
+    usize* bin_idx_out
+) noexcept {
+    if (n_edges < 2u) return;
+    const usize n_bins = n_edges - 1u;
+    if (counts_out != nullptr) {
+        keel::fill_n(counts_out, n_bins, 0.0);
+    }
+    if (n == 0u) return;
+
+    const f64 e0 = edges[0];
+    const f64 e_last = edges[n_bins];
+    f64 step = 0.0;
+    if (edges_are_uniform(edges, n_edges, step)) {
+        const f64 inv_step = 1.0 / step;
+        for (usize i = 0u; i < n; ++i) {
+            const f64 v = x[i];
+            if (v >= e0 && v <= e_last) {
+                usize bin = (v == e_last) ? (n_bins - 1u) : as<usize>((v - e0) * inv_step);
+                if (bin >= n_bins) bin = n_bins - 1u;
+                if (counts_out != nullptr) counts_out[bin] += 1.0;
+                if (bin_idx_out != nullptr) bin_idx_out[i] = bin;
+            } else if (bin_idx_out != nullptr) {
+                bin_idx_out[i] = Limits<usize>::kMax;
+            }
+        }
+        return;
+    }
+
+    if (n_bins <= 8u) {
+        for (usize i = 0u; i < n; ++i) {
+            const f64 v = x[i];
+            if (!(v >= e0 && v <= e_last)) {
+                if (bin_idx_out != nullptr) bin_idx_out[i] = Limits<usize>::kMax;
+                continue;
+            }
+            usize bin = 0u;
+            if (v == e_last) {
+                bin = n_bins - 1u;
+            } else {
+                while (bin + 1u < n_bins && edges[bin + 1u] <= v) ++bin;
+            }
+            if (counts_out != nullptr) counts_out[bin] += 1.0;
+            if (bin_idx_out != nullptr) bin_idx_out[i] = bin;
+        }
+        return;
+    }
+
+    for (usize i = 0u; i < n; ++i) {
+        const f64 v = x[i];
+        if (!(v >= e0 && v <= e_last)) {
+            if (bin_idx_out != nullptr) bin_idx_out[i] = Limits<usize>::kMax;
+            continue;
+        }
+        usize bin = 0u;
+        if (v == e_last) {
+            bin = n_bins - 1u;
+        } else {
+            const f64* it = keel::upper_bound(edges, edges + n_edges, v);
+            bin = as<usize>(it - edges) - 1u;
+        }
+        if (counts_out != nullptr) counts_out[bin] += 1.0;
+        if (bin_idx_out != nullptr) bin_idx_out[i] = bin;
+    }
+}
+
 } // namespace keel::vmath

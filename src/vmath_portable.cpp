@@ -1581,4 +1581,120 @@ template bool all_nonzero<f32>(const f32*, usize) noexcept;
 template bool all_nonzero<f64>(const f64*, usize) noexcept;
 template bool all_nonzero<u8>(const u8*, usize) noexcept;
 
+namespace {
+inline constexpr usize kConvertThreshold = 32u * 1024u;
+
+template <typename Src, typename Dst>
+void convert_portable_loop(const Src* in, Dst* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = as<Dst>(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+
+template <typename DstInt>
+void sat_round_portable_loop(const f64* in, DstInt* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        constexpr f64 lo = as<f64>(Limits<DstInt>::kMin);
+        constexpr f64 hi = as<f64>(Limits<DstInt>::kMax);
+        for (usize i = s; i < e; ++i) {
+            f64 v = in[i];
+            if (keel::is_nan(v)) {
+                out[i] = as<DstInt>(0);
+            } else {
+                v = keel::round(v);
+                if (v <= lo) out[i] = Limits<DstInt>::kMin;
+                else if (v >= hi) out[i] = Limits<DstInt>::kMax;
+                else out[i] = as<DstInt>(v);
+            }
+        }
+    }, detail::kCheapMaxWorkers);
+}
+} // namespace
+
+template <> void convert<f32, f64>(const f32* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<f64, f32>(const f64* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<i8, f64>(const i8* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<i16, f64>(const i16* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<i32, f64>(const i32* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<i64, f64>(const i64* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<u8, f64>(const u8* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<u16, f64>(const u16* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<u32, f64>(const u32* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<u64, f64>(const u64* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<i8, f32>(const i8* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<i16, f32>(const i16* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<i32, f32>(const i32* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<i64, f32>(const i64* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<u8, f32>(const u8* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<u16, f32>(const u16* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<u32, f32>(const u32* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+template <> void convert<u64, f32>(const u64* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+
+template <> void logical_to_float<f32>(const u8* in, f32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = (in[i] != 0u) ? 1.0f : 0.0f;
+    }, detail::kCheapMaxWorkers);
+}
+template <> void logical_to_float<f64>(const u8* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = (in[i] != 0u) ? 1.0 : 0.0;
+    }, detail::kCheapMaxWorkers);
+}
+
+template <> void convert_saturate_round<i8>(const f64* in, i8* out, usize n) noexcept { sat_round_portable_loop(in, out, n); }
+template <> void convert_saturate_round<u8>(const f64* in, u8* out, usize n) noexcept { sat_round_portable_loop(in, out, n); }
+template <> void convert_saturate_round<i16>(const f64* in, i16* out, usize n) noexcept { sat_round_portable_loop(in, out, n); }
+template <> void convert_saturate_round<u16>(const f64* in, u16* out, usize n) noexcept { sat_round_portable_loop(in, out, n); }
+template <> void convert_saturate_round<i32>(const f64* in, i32* out, usize n) noexcept { sat_round_portable_loop(in, out, n); }
+template <> void convert_saturate_round<u32>(const f64* in, u32* out, usize n) noexcept { sat_round_portable_loop(in, out, n); }
+template <> void convert_saturate_round<i64>(const f64* in, i64* out, usize n) noexcept { sat_round_portable_loop(in, out, n); }
+template <> void convert_saturate_round<u64>(const f64* in, u64* out, usize n) noexcept { sat_round_portable_loop(in, out, n); }
+
+template <> void pack_complex<f32>(const f32* re, const f32* im, c32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = c32(re[i], im[i]);
+    }, detail::kCheapMaxWorkers);
+}
+template <> void pack_complex<f64>(const f64* re, const f64* im, c64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = c64(re[i], im[i]);
+    }, detail::kCheapMaxWorkers);
+}
+template <> void pack_complex_real<f32>(const f32* re, c32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = c32(re[i], 0.0f);
+    }, detail::kCheapMaxWorkers);
+}
+template <> void pack_complex_real<f64>(const f64* re, c64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = c64(re[i], 0.0);
+    }, detail::kCheapMaxWorkers);
+}
+template <> void unpack_complex<f32>(const c32* in, f32* out_re, f32* out_im, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) { out_re[i] = in[i].re; out_im[i] = in[i].im; }
+    }, detail::kCheapMaxWorkers);
+}
+template <> void unpack_complex<f64>(const c64* in, f64* out_re, f64* out_im, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) { out_re[i] = in[i].re; out_im[i] = in[i].im; }
+    }, detail::kCheapMaxWorkers);
+}
+
+void u8_to_unit_f64(const u8* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = as<f64>(in[i]) / 255.0;
+    }, detail::kCheapMaxWorkers);
+}
+void u16_to_unit_f64(const u16* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = as<f64>(in[i]) / 65535.0;
+    }, detail::kCheapMaxWorkers);
+}
+void i16_to_unit_f64(const i16* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = (as<f64>(in[i]) + 32768.0) / 65535.0;
+    }, detail::kCheapMaxWorkers);
+}
+
 } // namespace keel::vmath
