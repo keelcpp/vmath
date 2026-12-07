@@ -1,4 +1,5 @@
 #include "keel/array.h"
+#include "keel/bits.h"
 #include "keel/format.h"
 #include "keel/math.h"
 #include "keel/static_array.h"
@@ -946,6 +947,63 @@ void test_binary_broadcast_and_scans_suite() {
     }
 }
 
+template <typename T>
+void test_next_pow2_exp_suite() {
+    Array<T> in(257);
+    Array<T> out(257);
+    const T denorm = Limits<T>::kDenormMin;
+    const T inf = Limits<T>::infinity();
+    const T nan = Limits<T>::quiet_nan();
+    StaticArray<T, 10> seeds{
+        as<T>(0.0), as<T>(-0.0), as<T>(1.0), as<T>(0.5), as<T>(-5.0),
+        as<T>(8.0), as<T>(8.001), denorm, as<T>(3.0) * denorm, as<T>(12345.678)
+    };
+    for (usize i = 0; i < 257; ++i) {
+        if (i == 13) in[i] = inf;
+        else if (i == 14) in[i] = -inf;
+        else if (i == 15) in[i] = nan;
+        else if (i >= 16 && i < 160) in[i] = as<T>(i - 80) * as<T>(1.125); // all normal chunk for SIMD path
+        else in[i] = seeds[i % 10];
+    }
+    vmath::next_pow2_exp(in.as_ref(), out.as_mut_ref());
+    for (usize i = 0; i < 257; ++i) {
+        const T expected = keel::next_pow2_exp(in[i]);
+        if (keel::is_nan(expected)) {
+            CHECK(keel::is_nan(out[i]));
+        } else {
+            CHECK(out[i] == expected);
+        }
+    }
+
+    // Complex next_pow2_exp (real & c64_to_f32)
+    Array<Complex<T>> cin(33);
+    for (usize i = 0; i < 33; ++i) {
+        cin[i] = Complex<T>(as<T>(i) * as<T>(0.5), as<T>(i % 5));
+    }
+    Array<T> cout(33);
+    vmath::next_pow2_exp(cin.as_ref(), cout.as_mut_ref());
+    for (usize i = 0; i < 33; ++i) {
+        CHECK(cout[i] == keel::next_pow2_exp(cin[i]));
+    }
+
+    if constexpr (IsSame<T, f64>) {
+        StaticArray<i8, 4> i8_in{i8{0}, i8{-5}, Limits<i8>::kMin, Limits<i8>::kMax};
+        StaticArray<i8, 4> i8_out{};
+        vmath::next_pow2_exp(i8_in.data(), i8_out.data(), 4);
+        CHECK(i8_out[0] == i8{0} && i8_out[1] == i8{3} && i8_out[2] == i8{7} && i8_out[3] == i8{7});
+
+        StaticArray<u64, 4> u64_in{u64{0}, u64{1}, (u64{1} << 63), Limits<u64>::kMax};
+        StaticArray<u64, 4> u64_out{};
+        vmath::next_pow2_exp(u64_in.data(), u64_out.data(), 4);
+        CHECK(u64_out[0] == u64{0} && u64_out[1] == u64{0} && u64_out[2] == u64{63} && u64_out[3] == u64{64});
+
+        StaticArray<c64, 3> c64_in{c64(0.0, 0.0), c64(3.0, 4.0), c64(-9.0, 0.0)};
+        StaticArray<f32, 3> f32_out{};
+        vmath::next_pow2_exp_c64_to_f32(c64_in.data(), f32_out.data(), 3);
+        CHECK(f32_out[0] == 0.0f && f32_out[1] == 3.0f && f32_out[2] == 4.0f);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -964,6 +1022,8 @@ int main() {
     test_pairwise_accuracy_f32();
     test_binary_broadcast_and_scans_suite<f32>();
     test_binary_broadcast_and_scans_suite<f64>();
+    test_next_pow2_exp_suite<f32>();
+    test_next_pow2_exp_suite<f64>();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);

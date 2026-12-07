@@ -2062,6 +2062,40 @@ void u8_to_unit_f64(const u8* in, f64* out, usize n) noexcept;
 void u16_to_unit_f64(const u16* in, f64* out, usize n) noexcept;
 void i16_to_unit_f64(const i16* in, f64* out, usize n) noexcept;
 
+// Next power-of-two exponents matching scalar `keel::next_pow2_exp`
+template <RealScalar T>
+void next_pow2_exp(const T* in, T* out, usize n) noexcept;
+extern template void next_pow2_exp<f32>(const f32*, f32*, usize) noexcept;
+extern template void next_pow2_exp<f64>(const f64*, f64*, usize) noexcept;
+
+template <ComplexScalar C>
+void next_pow2_exp(const C* in, RealOf<C>* out, usize n) noexcept;
+extern template void next_pow2_exp<c32>(const c32*, f32*, usize) noexcept;
+extern template void next_pow2_exp<c64>(const c64*, f64*, usize) noexcept;
+
+void next_pow2_exp_c64_to_f32(const c64* in, f32* out, usize n) noexcept;
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+void next_pow2_exp(const IntT* in, IntT* out, usize n) noexcept;
+extern template void next_pow2_exp<i8>(const i8*, i8*, usize) noexcept;
+extern template void next_pow2_exp<i16>(const i16*, i16*, usize) noexcept;
+extern template void next_pow2_exp<i32>(const i32*, i32*, usize) noexcept;
+extern template void next_pow2_exp<i64>(const i64*, i64*, usize) noexcept;
+extern template void next_pow2_exp<u8>(const u8*, u8*, usize) noexcept;
+extern template void next_pow2_exp<u16>(const u16*, u16*, usize) noexcept;
+extern template void next_pow2_exp<u32>(const u32*, u32*, usize) noexcept;
+extern template void next_pow2_exp<u64>(const u64*, u64*, usize) noexcept;
+
+template <typename T>
+    requires(VmathScalar<T> || (IsIntegral<T> && !IsSame<RemoveCv<T>, bool>))
+inline void next_pow2_exp(
+    ArrayRef<T> in,
+    MutArrayRef<Conditional<ComplexScalar<T>, RealOf<T>, T>> out) noexcept {
+    const usize n = (in.size() < out.size()) ? in.size() : out.size();
+    next_pow2_exp<T>(in.data(), out.data(), n);
+}
+
 // Nonzero float -> u8 (0 or 1) binarization
 template <RealScalar T>
 void nonzero_to_u8(const T* in, u8* out, usize n) noexcept;

@@ -1,3 +1,4 @@
+#include "keel/bits.h"
 #include "keel/vmath.h"
 #include "vmath_internal.h"
 
@@ -1866,5 +1867,51 @@ template <> f64 sum_sq_diff<c64>(const c64* a, const c64* b, usize n) noexcept {
     }
     return acc;
 }
+
+template <> void next_pow2_exp<f32>(const f32* in, f32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::next_pow2_exp(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+template <> void next_pow2_exp<f64>(const f64* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::next_pow2_exp(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+template <> void next_pow2_exp<c32>(const c32* in, f32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::next_pow2_exp(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+template <> void next_pow2_exp<c64>(const c64* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::next_pow2_exp(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+void next_pow2_exp_c64_to_f32(const c64* in, f32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            out[i] = keel::next_pow2_exp(keel::hypot(as<f32>(in[i].re), as<f32>(in[i].im)));
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+namespace {
+template <typename IntT>
+inline void next_pow2_exp_int_portable(const IntT* in, IntT* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::next_pow2_exp(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+} // namespace
+
+template <> void next_pow2_exp<i8>(const i8* in, i8* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
+template <> void next_pow2_exp<i16>(const i16* in, i16* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
+template <> void next_pow2_exp<i32>(const i32* in, i32* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
+template <> void next_pow2_exp<i64>(const i64* in, i64* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
+template <> void next_pow2_exp<u8>(const u8* in, u8* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
+template <> void next_pow2_exp<u16>(const u16* in, u16* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
+template <> void next_pow2_exp<u32>(const u32* in, u32* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
+template <> void next_pow2_exp<u64>(const u64* in, u64* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
 
 } // namespace keel::vmath

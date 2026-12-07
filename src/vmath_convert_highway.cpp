@@ -1,3 +1,4 @@
+#include "keel/bits.h"
 #include "keel/vmath.h"
 #include "vmath_internal.h"
 
@@ -652,6 +653,73 @@ T SumSqDiffRealLoop(const T* HWY_RESTRICT a, const T* HWY_RESTRICT b, usize n) {
     return acc_s;
 }
 
+void NextPow2ExpF32Loop(const f32* in, f32* out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f32> df;
+    const hn::RebindToUnsigned<decltype(df)> du;
+    const hn::RebindToSigned<decltype(df)> di;
+    const auto abs_mask = hn::Set(du, u32{0x7FFFFFFFu});
+    const auto min_norm = hn::Set(du, u32{0x00800000u});
+    const auto norm_span = hn::Set(du, u32{0x7F000000u});
+    const auto mant_mask = hn::Set(du, u32{0x007FFFFFu});
+    const auto zero_u = hn::Zero(du);
+    const auto one_i = hn::Set(di, i32{1});
+    const auto bias_i = hn::Set(di, i32{127});
+    const usize lanes = hn::Lanes(df);
+    for (; i + lanes <= n; i += lanes) {
+        const auto v = hn::LoadU(df, in + i);
+        const auto bits = hn::And(hn::BitCast(du, v), abs_mask);
+        const auto is_norm = hn::Lt(hn::Sub(bits, min_norm), norm_span);
+        if (hn::AllTrue(du, is_norm)) {
+            const auto exp_raw = hn::BitCast(di, hn::ShiftRight<23>(bits));
+            const auto mant = hn::And(bits, mant_mask);
+            const auto inexact = hn::IfThenElseZero(hn::RebindMask(di, hn::Ne(mant, zero_u)), one_i);
+            const auto exp_i = hn::Add(hn::Sub(exp_raw, bias_i), inexact);
+            hn::StoreU(hn::ConvertTo(df, exp_i), df, out + i);
+        } else {
+            for (usize k = 0; k < lanes; ++k) out[i + k] = keel::next_pow2_exp(in[i + k]);
+        }
+    }
+#endif
+    for (; i < n; ++i) out[i] = keel::next_pow2_exp(in[i]);
+}
+
+void NextPow2ExpF64Loop(const f64* in, f64* out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f64> df;
+    const hn::RebindToUnsigned<decltype(df)> du;
+    const hn::RebindToSigned<decltype(df)> di;
+    const auto abs_mask = hn::Set(du, u64{0x7FFFFFFFFFFFFFFFULL});
+    const auto min_norm = hn::Set(du, u64{0x0010000000000000ULL});
+    const auto norm_span = hn::Set(du, u64{0x7FE0000000000000ULL});
+    const auto mant_mask = hn::Set(du, u64{0x000FFFFFFFFFFFFFULL});
+    const auto zero_u = hn::Zero(du);
+    const auto one_i = hn::Set(di, i64{1});
+    const auto bias_i = hn::Set(di, i64{1023});
+    const auto magic_i = hn::Set(di, i64{0x4338000000000000LL});
+    const auto magic_f = hn::Set(df, 6755399441055744.0);
+    const usize lanes = hn::Lanes(df);
+    for (; i + lanes <= n; i += lanes) {
+        const auto v = hn::LoadU(df, in + i);
+        const auto bits = hn::And(hn::BitCast(du, v), abs_mask);
+        const auto is_norm = hn::Lt(hn::Sub(bits, min_norm), norm_span);
+        if (hn::AllTrue(du, is_norm)) {
+            const auto exp_raw = hn::BitCast(di, hn::ShiftRight<52>(bits));
+            const auto mant = hn::And(bits, mant_mask);
+            const auto inexact = hn::IfThenElseZero(hn::RebindMask(di, hn::Ne(mant, zero_u)), one_i);
+            const auto exp_i = hn::Add(hn::Sub(exp_raw, bias_i), inexact);
+            const auto res = hn::Sub(hn::BitCast(df, hn::Add(exp_i, magic_i)), magic_f);
+            hn::StoreU(res, df, out + i);
+        } else {
+            for (usize k = 0; k < lanes; ++k) out[i + k] = keel::next_pow2_exp(in[i + k]);
+        }
+    }
+#endif
+    for (; i < n; ++i) out[i] = keel::next_pow2_exp(in[i]);
+}
+
 void LogicalF32Loop(const u8* in, f32* out, usize n) { LogicalToFloatLoop<f32>(in, out, n); }
 void LogicalF64Loop(const u8* in, f64* out, usize n) { LogicalToFloatLoop<f64>(in, out, n); }
 void NonzeroF32Loop(const f32* in, u8* out, usize n) { NonzeroToU8Loop<f32>(in, out, n); }
@@ -715,6 +783,8 @@ HWY_EXPORT(NonzeroF32Loop);
 HWY_EXPORT(NonzeroF64Loop);
 HWY_EXPORT(SumSqDiffF32Loop);
 HWY_EXPORT(SumSqDiffF64Loop);
+HWY_EXPORT(NextPow2ExpF32Loop);
+HWY_EXPORT(NextPow2ExpF64Loop);
 
 namespace {
 inline constexpr usize kConvertThreshold = 32u * 1024u;
@@ -1089,6 +1159,54 @@ f64 sum_sq_diff<c64>(const c64* a, const c64* b, usize n) noexcept {
     return HWY_DYNAMIC_DISPATCH(SumSqDiffF64Loop)(
         reinterpret_cast<const f64*>(a), reinterpret_cast<const f64*>(b), 2u * n);
 }
+
+template <>
+void next_pow2_exp<f32>(const f32* in, f32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(NextPow2ExpF32Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void next_pow2_exp<f64>(const f64* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(NextPow2ExpF64Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+template <>
+void next_pow2_exp<c32>(const c32* in, f32* out, usize n) noexcept {
+    abs<c32>(in, out, n);
+    next_pow2_exp<f32>(out, out, n);
+}
+template <>
+void next_pow2_exp<c64>(const c64* in, f64* out, usize n) noexcept {
+    abs<c64>(in, out, n);
+    next_pow2_exp<f64>(out, out, n);
+}
+void next_pow2_exp_c64_to_f32(const c64* in, f32* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) {
+            out[i] = keel::next_pow2_exp(keel::hypot(as<f32>(in[i].re), as<f32>(in[i].im)));
+        }
+    }, detail::kCheapMaxWorkers);
+}
+
+namespace {
+template <typename IntT>
+inline void next_pow2_exp_int_loop(const IntT* in, IntT* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = keel::next_pow2_exp(in[i]);
+    }, detail::kCheapMaxWorkers);
+}
+} // namespace
+
+template <> void next_pow2_exp<i8>(const i8* in, i8* out, usize n) noexcept { next_pow2_exp_int_loop(in, out, n); }
+template <> void next_pow2_exp<i16>(const i16* in, i16* out, usize n) noexcept { next_pow2_exp_int_loop(in, out, n); }
+template <> void next_pow2_exp<i32>(const i32* in, i32* out, usize n) noexcept { next_pow2_exp_int_loop(in, out, n); }
+template <> void next_pow2_exp<i64>(const i64* in, i64* out, usize n) noexcept { next_pow2_exp_int_loop(in, out, n); }
+template <> void next_pow2_exp<u8>(const u8* in, u8* out, usize n) noexcept { next_pow2_exp_int_loop(in, out, n); }
+template <> void next_pow2_exp<u16>(const u16* in, u16* out, usize n) noexcept { next_pow2_exp_int_loop(in, out, n); }
+template <> void next_pow2_exp<u32>(const u32* in, u32* out, usize n) noexcept { next_pow2_exp_int_loop(in, out, n); }
+template <> void next_pow2_exp<u64>(const u64* in, u64* out, usize n) noexcept { next_pow2_exp_int_loop(in, out, n); }
 
 } // namespace keel::vmath
 
