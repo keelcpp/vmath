@@ -353,6 +353,61 @@ HWY_INLINE bool AllNonZeroBody(const T* HWY_RESTRICT p, usize n) noexcept {
     return true;
 }
 
+template <typename T>
+HWY_INLINE bool AllFiniteBody(const T* HWY_RESTRICT p, usize n) noexcept {
+    using U = Conditional<IsSame<T, f32>, u32, u64>;
+    const hn::ScalableTag<U> du;
+    const usize lanes = hn::Lanes(du);
+    constexpr U kAbsMask = []() constexpr -> U {
+        if constexpr (IsSame<T, f32>) return 0x7FFFFFFFu;
+        else return 0x7FFFFFFFFFFFFFFFULL;
+    }();
+    constexpr U kInfBits = []() constexpr -> U {
+        if constexpr (IsSame<T, f32>) return 0x7F800000u;
+        else return 0x7FF0000000000000ULL;
+    }();
+    const auto vabs = hn::Set(du, kAbsMask);
+    const auto vinf = hn::Set(du, kInfBits);
+    const U* HWY_RESTRICT pu = reinterpret_cast<const U*>(p);
+
+    usize i = 0;
+    for (; i + 4 * lanes <= n; i += 4 * lanes) {
+        const auto m0 = hn::Ge(hn::And(hn::LoadU(du, pu + i + 0 * lanes), vabs), vinf);
+        const auto m1 = hn::Ge(hn::And(hn::LoadU(du, pu + i + 1 * lanes), vabs), vinf);
+        const auto m2 = hn::Ge(hn::And(hn::LoadU(du, pu + i + 2 * lanes), vabs), vinf);
+        const auto m3 = hn::Ge(hn::And(hn::LoadU(du, pu + i + 3 * lanes), vabs), vinf);
+        if (!hn::AllFalse(du, hn::Or(hn::Or(m0, m1), hn::Or(m2, m3)))) return false;
+    }
+    for (; i + lanes <= n; i += lanes) {
+        if (!hn::AllFalse(du, hn::Ge(hn::And(hn::LoadU(du, pu + i), vabs), vinf))) return false;
+    }
+    for (; i < n; ++i) {
+        if (!keel::is_finite(p[i])) return false;
+    }
+    return true;
+}
+
+template <typename T>
+HWY_INLINE bool AnyNanBody(const T* HWY_RESTRICT p, usize n) noexcept {
+    const hn::ScalableTag<T> d;
+    const usize lanes = hn::Lanes(d);
+    usize i = 0;
+    for (; i + 4 * lanes <= n; i += 4 * lanes) {
+        const auto m0 = hn::IsNaN(hn::LoadU(d, p + i + 0 * lanes));
+        const auto m1 = hn::IsNaN(hn::LoadU(d, p + i + 1 * lanes));
+        const auto m2 = hn::IsNaN(hn::LoadU(d, p + i + 2 * lanes));
+        const auto m3 = hn::IsNaN(hn::LoadU(d, p + i + 3 * lanes));
+        if (!hn::AllFalse(d, hn::Or(hn::Or(m0, m1), hn::Or(m2, m3)))) return true;
+    }
+    for (; i + lanes <= n; i += lanes) {
+        if (!hn::AllFalse(d, hn::IsNaN(hn::LoadU(d, p + i)))) return true;
+    }
+    for (; i < n; ++i) {
+        if (keel::is_nan(p[i])) return true;
+    }
+    return false;
+}
+
 void CummaxF32(const f32* src, f32* dst, usize n, f32 carry) { CummaxNanBody<f32>(src, dst, n, carry); }
 void CummaxF64(const f64* src, f64* dst, usize n, f64 carry) { CummaxNanBody<f64>(src, dst, n, carry); }
 void CumminF32(const f32* src, f32* dst, usize n, f32 carry) { CumminNanBody<f32>(src, dst, n, carry); }
@@ -378,6 +433,10 @@ bool AnyU8(const u8* p, usize n) { return AnyNonZeroBody<u8>(p, n); }
 bool AllF32(const f32* p, usize n) { return AllNonZeroBody<f32>(p, n); }
 bool AllF64(const f64* p, usize n) { return AllNonZeroBody<f64>(p, n); }
 bool AllU8(const u8* p, usize n) { return AllNonZeroBody<u8>(p, n); }
+bool AllFiniteF32(const f32* p, usize n) { return AllFiniteBody<f32>(p, n); }
+bool AllFiniteF64(const f64* p, usize n) { return AllFiniteBody<f64>(p, n); }
+bool AnyNanF32(const f32* p, usize n) { return AnyNanBody<f32>(p, n); }
+bool AnyNanF64(const f64* p, usize n) { return AnyNanBody<f64>(p, n); }
 
 } // namespace HWY_NAMESPACE
 } // namespace keel::vmath
@@ -408,6 +467,10 @@ HWY_EXPORT(AnyU8);
 HWY_EXPORT(AllF32);
 HWY_EXPORT(AllF64);
 HWY_EXPORT(AllU8);
+HWY_EXPORT(AllFiniteF32);
+HWY_EXPORT(AllFiniteF64);
+HWY_EXPORT(AnyNanF32);
+HWY_EXPORT(AnyNanF64);
 
 template <RealScalar T>
 void cumsum(const T* in, T* out, usize n) noexcept {
@@ -550,25 +613,68 @@ T nan_sum_sq_dev(const T* in, usize n, T mean) noexcept {
     }
 }
 
-template <RealScalar T>
+template <VmathScalar T>
 void is_nan_mask(const T* in, u8* out, usize n) noexcept {
     detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) noexcept {
-        for (usize i = s; i < e; ++i) out[i] = keel::is_nan(in[i]) ? u8{1} : u8{0};
+        if constexpr (ComplexScalar<T>) {
+            for (usize i = s; i < e; ++i)
+                out[i] = (keel::is_nan(in[i].re) || keel::is_nan(in[i].im)) ? u8{1} : u8{0};
+        } else {
+            for (usize i = s; i < e; ++i) out[i] = keel::is_nan(in[i]) ? u8{1} : u8{0};
+        }
     }, detail::kCheapMaxWorkers);
 }
 
-template <RealScalar T>
+template <VmathScalar T>
 void is_inf_mask(const T* in, u8* out, usize n) noexcept {
     detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) noexcept {
-        for (usize i = s; i < e; ++i) out[i] = keel::is_inf(in[i]) ? u8{1} : u8{0};
+        if constexpr (ComplexScalar<T>) {
+            for (usize i = s; i < e; ++i)
+                out[i] = (keel::is_inf(in[i].re) || keel::is_inf(in[i].im)) ? u8{1} : u8{0};
+        } else {
+            for (usize i = s; i < e; ++i) out[i] = keel::is_inf(in[i]) ? u8{1} : u8{0};
+        }
     }, detail::kCheapMaxWorkers);
 }
 
-template <RealScalar T>
+template <VmathScalar T>
 void is_finite_mask(const T* in, u8* out, usize n) noexcept {
     detail::parallel_run(n, detail::kCheapThreshold, [=](usize s, usize e) noexcept {
-        for (usize i = s; i < e; ++i) out[i] = keel::is_finite(in[i]) ? u8{1} : u8{0};
+        if constexpr (ComplexScalar<T>) {
+            for (usize i = s; i < e; ++i)
+                out[i] = (keel::is_finite(in[i].re) && keel::is_finite(in[i].im)) ? u8{1} : u8{0};
+        } else {
+            for (usize i = s; i < e; ++i) out[i] = keel::is_finite(in[i]) ? u8{1} : u8{0};
+        }
     }, detail::kCheapMaxWorkers);
+}
+
+template <VmathScalar T>
+bool all_finite(const T* in, usize n) noexcept {
+    if (n == 0) return true;
+    if constexpr (IsSame<T, f32>) {
+        return HWY_DYNAMIC_DISPATCH(AllFiniteF32)(in, n);
+    } else if constexpr (IsSame<T, f64>) {
+        return HWY_DYNAMIC_DISPATCH(AllFiniteF64)(in, n);
+    } else if constexpr (IsSame<T, c32>) {
+        return HWY_DYNAMIC_DISPATCH(AllFiniteF32)(reinterpret_cast<const f32*>(in), n * 2u);
+    } else {
+        return HWY_DYNAMIC_DISPATCH(AllFiniteF64)(reinterpret_cast<const f64*>(in), n * 2u);
+    }
+}
+
+template <VmathScalar T>
+bool any_nan(const T* in, usize n) noexcept {
+    if (n == 0) return false;
+    if constexpr (IsSame<T, f32>) {
+        return HWY_DYNAMIC_DISPATCH(AnyNanF32)(in, n);
+    } else if constexpr (IsSame<T, f64>) {
+        return HWY_DYNAMIC_DISPATCH(AnyNanF64)(in, n);
+    } else if constexpr (IsSame<T, c32>) {
+        return HWY_DYNAMIC_DISPATCH(AnyNanF32)(reinterpret_cast<const f32*>(in), n * 2u);
+    } else {
+        return HWY_DYNAMIC_DISPATCH(AnyNanF64)(reinterpret_cast<const f64*>(in), n * 2u);
+    }
 }
 
 template <typename T>
@@ -621,10 +727,24 @@ template f64 nan_sum_sq_dev<f64>(const f64*, usize, f64) noexcept;
 
 template void is_nan_mask<f32>(const f32*, u8*, usize) noexcept;
 template void is_nan_mask<f64>(const f64*, u8*, usize) noexcept;
+template void is_nan_mask<c32>(const c32*, u8*, usize) noexcept;
+template void is_nan_mask<c64>(const c64*, u8*, usize) noexcept;
 template void is_inf_mask<f32>(const f32*, u8*, usize) noexcept;
 template void is_inf_mask<f64>(const f64*, u8*, usize) noexcept;
+template void is_inf_mask<c32>(const c32*, u8*, usize) noexcept;
+template void is_inf_mask<c64>(const c64*, u8*, usize) noexcept;
 template void is_finite_mask<f32>(const f32*, u8*, usize) noexcept;
 template void is_finite_mask<f64>(const f64*, u8*, usize) noexcept;
+template void is_finite_mask<c32>(const c32*, u8*, usize) noexcept;
+template void is_finite_mask<c64>(const c64*, u8*, usize) noexcept;
+template bool all_finite<f32>(const f32*, usize) noexcept;
+template bool all_finite<f64>(const f64*, usize) noexcept;
+template bool all_finite<c32>(const c32*, usize) noexcept;
+template bool all_finite<c64>(const c64*, usize) noexcept;
+template bool any_nan<f32>(const f32*, usize) noexcept;
+template bool any_nan<f64>(const f64*, usize) noexcept;
+template bool any_nan<c32>(const c32*, usize) noexcept;
+template bool any_nan<c64>(const c64*, usize) noexcept;
 
 template bool any_nonzero<f32>(const f32*, usize) noexcept;
 template bool any_nonzero<f64>(const f64*, usize) noexcept;

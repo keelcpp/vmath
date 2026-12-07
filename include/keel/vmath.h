@@ -1555,12 +1555,30 @@ template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>
     return nan_sum_sq_dev<S>(s_in.data(), s_in.size(), mean);
 }
 
-template <RealScalar T>
+template <VmathScalar T>
 void is_nan_mask(const T* in, u8* out, usize n) noexcept;
-template <RealScalar T>
+template <VmathScalar T>
 void is_inf_mask(const T* in, u8* out, usize n) noexcept;
-template <RealScalar T>
+template <VmathScalar T>
 void is_finite_mask(const T* in, u8* out, usize n) noexcept;
+
+template <VmathScalar T>
+[[nodiscard]] bool all_finite(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline bool all_finite(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return all_finite<S>(s_in.data(), s_in.size());
+}
+
+template <VmathScalar T>
+[[nodiscard]] bool any_nan(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline bool any_nan(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return any_nan<S>(s_in.data(), s_in.size());
+}
 
 template <typename T>
     requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
@@ -1941,10 +1959,25 @@ extern template f64 nan_sum_sq_dev<f64>(const f64*, usize, f64) noexcept;
 
 extern template void is_nan_mask<f32>(const f32*, u8*, usize) noexcept;
 extern template void is_nan_mask<f64>(const f64*, u8*, usize) noexcept;
+extern template void is_nan_mask<c32>(const c32*, u8*, usize) noexcept;
+extern template void is_nan_mask<c64>(const c64*, u8*, usize) noexcept;
 extern template void is_inf_mask<f32>(const f32*, u8*, usize) noexcept;
 extern template void is_inf_mask<f64>(const f64*, u8*, usize) noexcept;
+extern template void is_inf_mask<c32>(const c32*, u8*, usize) noexcept;
+extern template void is_inf_mask<c64>(const c64*, u8*, usize) noexcept;
 extern template void is_finite_mask<f32>(const f32*, u8*, usize) noexcept;
 extern template void is_finite_mask<f64>(const f64*, u8*, usize) noexcept;
+extern template void is_finite_mask<c32>(const c32*, u8*, usize) noexcept;
+extern template void is_finite_mask<c64>(const c64*, u8*, usize) noexcept;
+
+extern template bool all_finite<f32>(const f32*, usize) noexcept;
+extern template bool all_finite<f64>(const f64*, usize) noexcept;
+extern template bool all_finite<c32>(const c32*, usize) noexcept;
+extern template bool all_finite<c64>(const c64*, usize) noexcept;
+extern template bool any_nan<f32>(const f32*, usize) noexcept;
+extern template bool any_nan<f64>(const f64*, usize) noexcept;
+extern template bool any_nan<c32>(const c32*, usize) noexcept;
+extern template bool any_nan<c64>(const c64*, usize) noexcept;
 
 extern template bool any_nonzero<f32>(const f32*, usize) noexcept;
 extern template bool any_nonzero<f64>(const f64*, usize) noexcept;

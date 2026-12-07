@@ -1167,19 +1167,62 @@ T nan_sum_sq_dev(const T* in, usize n, T mean) noexcept {
     return ss;
 }
 
-template <RealScalar T>
+template <VmathScalar T>
 void is_nan_mask(const T* in, u8* out, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) out[i] = keel::is_nan(in[i]) ? u8{1} : u8{0};
+    if constexpr (ComplexScalar<T>) {
+        for (usize i = 0; i < n; ++i)
+            out[i] = (keel::is_nan(in[i].re) || keel::is_nan(in[i].im)) ? u8{1} : u8{0};
+    } else {
+        for (usize i = 0; i < n; ++i) out[i] = keel::is_nan(in[i]) ? u8{1} : u8{0};
+    }
 }
 
-template <RealScalar T>
+template <VmathScalar T>
 void is_inf_mask(const T* in, u8* out, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) out[i] = keel::is_inf(in[i]) ? u8{1} : u8{0};
+    if constexpr (ComplexScalar<T>) {
+        for (usize i = 0; i < n; ++i)
+            out[i] = (keel::is_inf(in[i].re) || keel::is_inf(in[i].im)) ? u8{1} : u8{0};
+    } else {
+        for (usize i = 0; i < n; ++i) out[i] = keel::is_inf(in[i]) ? u8{1} : u8{0};
+    }
 }
 
-template <RealScalar T>
+template <VmathScalar T>
 void is_finite_mask(const T* in, u8* out, usize n) noexcept {
-    for (usize i = 0; i < n; ++i) out[i] = keel::is_finite(in[i]) ? u8{1} : u8{0};
+    if constexpr (ComplexScalar<T>) {
+        for (usize i = 0; i < n; ++i)
+            out[i] = (keel::is_finite(in[i].re) && keel::is_finite(in[i].im)) ? u8{1} : u8{0};
+    } else {
+        for (usize i = 0; i < n; ++i) out[i] = keel::is_finite(in[i]) ? u8{1} : u8{0};
+    }
+}
+
+template <VmathScalar T>
+bool all_finite(const T* in, usize n) noexcept {
+    if constexpr (ComplexScalar<T>) {
+        for (usize i = 0; i < n; ++i) {
+            if (!keel::is_finite(in[i].re) || !keel::is_finite(in[i].im)) return false;
+        }
+    } else {
+        for (usize i = 0; i < n; ++i) {
+            if (!keel::is_finite(in[i])) return false;
+        }
+    }
+    return true;
+}
+
+template <VmathScalar T>
+bool any_nan(const T* in, usize n) noexcept {
+    if constexpr (ComplexScalar<T>) {
+        for (usize i = 0; i < n; ++i) {
+            if (keel::is_nan(in[i].re) || keel::is_nan(in[i].im)) return true;
+        }
+    } else {
+        for (usize i = 0; i < n; ++i) {
+            if (keel::is_nan(in[i])) return true;
+        }
+    }
+    return false;
 }
 
 template <typename T>
@@ -1569,10 +1612,24 @@ template f64 nan_sum_sq_dev<f64>(const f64*, usize, f64) noexcept;
 
 template void is_nan_mask<f32>(const f32*, u8*, usize) noexcept;
 template void is_nan_mask<f64>(const f64*, u8*, usize) noexcept;
+template void is_nan_mask<c32>(const c32*, u8*, usize) noexcept;
+template void is_nan_mask<c64>(const c64*, u8*, usize) noexcept;
 template void is_inf_mask<f32>(const f32*, u8*, usize) noexcept;
 template void is_inf_mask<f64>(const f64*, u8*, usize) noexcept;
+template void is_inf_mask<c32>(const c32*, u8*, usize) noexcept;
+template void is_inf_mask<c64>(const c64*, u8*, usize) noexcept;
 template void is_finite_mask<f32>(const f32*, u8*, usize) noexcept;
 template void is_finite_mask<f64>(const f64*, u8*, usize) noexcept;
+template void is_finite_mask<c32>(const c32*, u8*, usize) noexcept;
+template void is_finite_mask<c64>(const c64*, u8*, usize) noexcept;
+template bool all_finite<f32>(const f32*, usize) noexcept;
+template bool all_finite<f64>(const f64*, usize) noexcept;
+template bool all_finite<c32>(const c32*, usize) noexcept;
+template bool all_finite<c64>(const c64*, usize) noexcept;
+template bool any_nan<f32>(const f32*, usize) noexcept;
+template bool any_nan<f64>(const f64*, usize) noexcept;
+template bool any_nan<c32>(const c32*, usize) noexcept;
+template bool any_nan<c64>(const c64*, usize) noexcept;
 
 template bool any_nonzero<f32>(const f32*, usize) noexcept;
 template bool any_nonzero<f64>(const f64*, usize) noexcept;

@@ -856,6 +856,42 @@ void test_binary_broadcast_and_scans_suite() {
     CHECK(!vmath::all_nonzero(m_nan.data(), 3));
     CHECK(vmath::all_nonzero(p_in.data(), 4));
 
+    // Early-exit all_finite / any_nan + complex mask coverage (clean, mid-SIMD Inf/NaN, tail)
+    CHECK(vmath::all_finite<T>(nullptr, 0));
+    CHECK(!vmath::any_nan<T>(nullptr, 0));
+    Array<T> fin_arr;
+    fin_arr.resize(67);
+    for (usize i = 0; i < 67; ++i) fin_arr[i] = as<T>(i);
+    CHECK(vmath::all_finite(fin_arr));
+    CHECK(!vmath::any_nan(fin_arr));
+    fin_arr[19] = Limits<T>::infinity();
+    CHECK(!vmath::all_finite(fin_arr));
+    CHECK(!vmath::any_nan(fin_arr));
+    fin_arr[19] = as<T>(19);
+    fin_arr[66] = Limits<T>::quiet_nan();
+    CHECK(!vmath::all_finite(fin_arr));
+    CHECK(vmath::any_nan(fin_arr));
+
+    StaticArray<Complex<T>, 4> cz_pred{
+        Complex<T>(as<T>(1), as<T>(2)),
+        Complex<T>(Limits<T>::quiet_nan(), as<T>(0)),
+        Complex<T>(as<T>(0), Limits<T>::infinity()),
+        Complex<T>(as<T>(3), as<T>(-4))
+    };
+    StaticArray<u8, 4> cm_nan{}, cm_inf{}, cm_fin{};
+    vmath::is_nan_mask(cz_pred.data(), cm_nan.data(), 4);
+    vmath::is_inf_mask(cz_pred.data(), cm_inf.data(), 4);
+    vmath::is_finite_mask(cz_pred.data(), cm_fin.data(), 4);
+    CHECK(cm_nan[0] == 0 && cm_nan[1] == 1 && cm_nan[2] == 0 && cm_nan[3] == 0);
+    CHECK(cm_inf[0] == 0 && cm_inf[1] == 0 && cm_inf[2] == 1 && cm_inf[3] == 0);
+    CHECK(cm_fin[0] == 1 && cm_fin[1] == 0 && cm_fin[2] == 0 && cm_fin[3] == 1);
+    CHECK(!vmath::all_finite<Complex<T>>(cz_pred.data(), 4));
+    CHECK(vmath::any_nan<Complex<T>>(cz_pred.data(), 4));
+    cz_pred[1] = Complex<T>(as<T>(1), as<T>(1));
+    CHECK(!vmath::any_nan<Complex<T>>(cz_pred.data(), 4));
+    cz_pred[2] = Complex<T>(as<T>(2), as<T>(2));
+    CHECK(vmath::all_finite<Complex<T>>(cz_pred.data(), 4));
+
     // sum_sq_diff + gather/scatter/compact_mask + conj_scale + max_abs_imag + trunc convert
     StaticArray<T, 4> p_ref{as<T>(0), as<T>(2), as<T>(5), as<T>(1)};
     CHECK(near_rel_abs(vmath::sum_sq_diff(p_in, p_ref), as<T>(14), rtol, atol));
