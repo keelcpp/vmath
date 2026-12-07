@@ -1580,6 +1580,15 @@ template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>
     return any_nan<S>(s_in.data(), s_in.size());
 }
 
+template <RealScalar T>
+[[nodiscard]] bool all_nonnegative(const T* in, usize n) noexcept;
+template <typename T = void, typename In, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S>
+[[nodiscard]] inline bool all_nonnegative(const In& in) noexcept {
+    const ArrayRef<S> s_in(in);
+    return all_nonnegative<S>(s_in.data(), s_in.size());
+}
+
 template <typename T>
     requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
 [[nodiscard]] bool any_nonzero(const T* in, usize n) noexcept;
@@ -1978,6 +1987,8 @@ extern template bool any_nan<f32>(const f32*, usize) noexcept;
 extern template bool any_nan<f64>(const f64*, usize) noexcept;
 extern template bool any_nan<c32>(const c32*, usize) noexcept;
 extern template bool any_nan<c64>(const c64*, usize) noexcept;
+extern template bool all_nonnegative<f32>(const f32*, usize) noexcept;
+extern template bool all_nonnegative<f64>(const f64*, usize) noexcept;
 
 extern template bool any_nonzero<f32>(const f32*, usize) noexcept;
 extern template bool any_nonzero<f64>(const f64*, usize) noexcept;

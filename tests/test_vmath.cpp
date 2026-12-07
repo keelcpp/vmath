@@ -873,6 +873,21 @@ void test_binary_broadcast_and_scans_suite() {
     CHECK(!vmath::all_finite(fin_arr));
     CHECK(vmath::any_nan(fin_arr));
 
+    CHECK(vmath::all_nonnegative<T>(nullptr, 0));
+    fin_arr[66] = as<T>(66);
+    CHECK(vmath::all_nonnegative(fin_arr));
+    fin_arr[0] = as<T>(-0.0);
+    CHECK(vmath::all_nonnegative(fin_arr));
+    fin_arr[19] = as<T>(-0.5);
+    CHECK(!vmath::all_nonnegative(fin_arr));
+    fin_arr[19] = as<T>(19);
+    fin_arr[66] = Limits<T>::quiet_nan();
+    CHECK(!vmath::all_nonnegative(fin_arr));
+    fin_arr[66] = Limits<T>::infinity();
+    CHECK(vmath::all_nonnegative(fin_arr));
+    fin_arr[66] = -Limits<T>::infinity();
+    CHECK(!vmath::all_nonnegative(fin_arr));
+
     StaticArray<Complex<T>, 4> cz_pred{
         Complex<T>(as<T>(1), as<T>(2)),
         Complex<T>(Limits<T>::quiet_nan(), as<T>(0)),

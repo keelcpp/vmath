@@ -1226,6 +1226,14 @@ bool any_nan(const T* in, usize n) noexcept {
     return false;
 }
 
+template <RealScalar T>
+bool all_nonnegative(const T* in, usize n) noexcept {
+    for (usize i = 0; i < n; ++i) {
+        if (!(in[i] >= as<T>(0))) return false;
+    }
+    return true;
+}
+
 template <typename T>
     requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
 bool any_nonzero(const T* in, usize n) noexcept {
@@ -1631,6 +1639,8 @@ template bool any_nan<f32>(const f32*, usize) noexcept;
 template bool any_nan<f64>(const f64*, usize) noexcept;
 template bool any_nan<c32>(const c32*, usize) noexcept;
 template bool any_nan<c64>(const c64*, usize) noexcept;
+template bool all_nonnegative<f32>(const f32*, usize) noexcept;
+template bool all_nonnegative<f64>(const f64*, usize) noexcept;
 
 template bool any_nonzero<f32>(const f32*, usize) noexcept;
 template bool any_nonzero<f64>(const f64*, usize) noexcept;

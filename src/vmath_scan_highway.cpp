@@ -408,6 +408,29 @@ HWY_INLINE bool AnyNanBody(const T* HWY_RESTRICT p, usize n) noexcept {
     return false;
 }
 
+template <typename T>
+HWY_INLINE bool AllNonnegativeBody(const T* HWY_RESTRICT p, usize n) noexcept {
+    const hn::ScalableTag<T> d;
+    const usize lanes = hn::Lanes(d);
+    const auto zero = hn::Zero(d);
+
+    usize i = 0;
+    for (; i + 4 * lanes <= n; i += 4 * lanes) {
+        const auto m0 = hn::Ge(hn::LoadU(d, p + i + 0 * lanes), zero);
+        const auto m1 = hn::Ge(hn::LoadU(d, p + i + 1 * lanes), zero);
+        const auto m2 = hn::Ge(hn::LoadU(d, p + i + 2 * lanes), zero);
+        const auto m3 = hn::Ge(hn::LoadU(d, p + i + 3 * lanes), zero);
+        if (!hn::AllTrue(d, hn::And(hn::And(m0, m1), hn::And(m2, m3)))) return false;
+    }
+    for (; i + lanes <= n; i += lanes) {
+        if (!hn::AllTrue(d, hn::Ge(hn::LoadU(d, p + i), zero))) return false;
+    }
+    for (; i < n; ++i) {
+        if (!(p[i] >= as<T>(0))) return false;
+    }
+    return true;
+}
+
 void CummaxF32(const f32* src, f32* dst, usize n, f32 carry) { CummaxNanBody<f32>(src, dst, n, carry); }
 void CummaxF64(const f64* src, f64* dst, usize n, f64 carry) { CummaxNanBody<f64>(src, dst, n, carry); }
 void CumminF32(const f32* src, f32* dst, usize n, f32 carry) { CumminNanBody<f32>(src, dst, n, carry); }
@@ -437,6 +460,8 @@ bool AllFiniteF32(const f32* p, usize n) { return AllFiniteBody<f32>(p, n); }
 bool AllFiniteF64(const f64* p, usize n) { return AllFiniteBody<f64>(p, n); }
 bool AnyNanF32(const f32* p, usize n) { return AnyNanBody<f32>(p, n); }
 bool AnyNanF64(const f64* p, usize n) { return AnyNanBody<f64>(p, n); }
+bool AllNonnegativeF32(const f32* p, usize n) { return AllNonnegativeBody<f32>(p, n); }
+bool AllNonnegativeF64(const f64* p, usize n) { return AllNonnegativeBody<f64>(p, n); }
 
 } // namespace HWY_NAMESPACE
 } // namespace keel::vmath
@@ -471,6 +496,8 @@ HWY_EXPORT(AllFiniteF32);
 HWY_EXPORT(AllFiniteF64);
 HWY_EXPORT(AnyNanF32);
 HWY_EXPORT(AnyNanF64);
+HWY_EXPORT(AllNonnegativeF32);
+HWY_EXPORT(AllNonnegativeF64);
 
 template <RealScalar T>
 void cumsum(const T* in, T* out, usize n) noexcept {
@@ -677,6 +704,16 @@ bool any_nan(const T* in, usize n) noexcept {
     }
 }
 
+template <RealScalar T>
+bool all_nonnegative(const T* in, usize n) noexcept {
+    if (n == 0) return true;
+    if constexpr (IsSame<T, f32>) {
+        return HWY_DYNAMIC_DISPATCH(AllNonnegativeF32)(in, n);
+    } else {
+        return HWY_DYNAMIC_DISPATCH(AllNonnegativeF64)(in, n);
+    }
+}
+
 template <typename T>
     requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
 bool any_nonzero(const T* in, usize n) noexcept {
@@ -745,6 +782,8 @@ template bool any_nan<f32>(const f32*, usize) noexcept;
 template bool any_nan<f64>(const f64*, usize) noexcept;
 template bool any_nan<c32>(const c32*, usize) noexcept;
 template bool any_nan<c64>(const c64*, usize) noexcept;
+template bool all_nonnegative<f32>(const f32*, usize) noexcept;
+template bool all_nonnegative<f64>(const f64*, usize) noexcept;
 
 template bool any_nonzero<f32>(const f32*, usize) noexcept;
 template bool any_nonzero<f64>(const f64*, usize) noexcept;
