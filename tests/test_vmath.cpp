@@ -911,6 +911,39 @@ void test_binary_broadcast_and_scans_suite() {
     vmath::conj_scale(cs_in.data(), as<T>(0.5), cs_in.data(), 2);
     CHECK(cs_in[0].re == as<T>(1) && cs_in[0].im == as<T>(2));
     CHECK(cs_in[1].re == as<T>(-3) && cs_in[1].im == as<T>(-4));
+
+    if constexpr (IsSame<T, f64>) {
+        StaticArray<u64, 6> u64_vals{
+            u64{0}, u64{1}, (u64{1} << 52) - u64{1}, u64{1} << 52, (u64{1} << 53) + u64{1}, Limits<u64>::kMax
+        };
+        StaticArray<f64, 6> f64_out{};
+        vmath::convert<u64, f64>(u64_vals.data(), f64_out.data(), 6);
+        for (usize k = 0; k < 6; ++k) CHECK(f64_out[k] == as<f64>(u64_vals[k]));
+
+        StaticArray<i64, 6> i64_vals{
+            i64{0}, i64{-1}, i64{-(i64{1} << 51)}, (i64{1} << 51) - i64{1}, i64{1} << 51, Limits<i64>::kMin
+        };
+        vmath::convert<i64, f64>(i64_vals.data(), f64_out.data(), 6);
+        for (usize k = 0; k < 6; ++k) CHECK(f64_out[k] == as<f64>(i64_vals[k]));
+
+        vmath::indices_0_to_1_f64(u64_vals.data(), f64_out.data(), 6);
+        for (usize k = 0; k < 6; ++k) CHECK(f64_out[k] == as<f64>(u64_vals[k]) + 1.0);
+
+        StaticArray<usize, 4> usize_vals{usize{0}, usize{7}, usize{15}, usize{42}};
+        StaticArray<f64, 4> usize_out{};
+        vmath::indices_0_to_1_f64(usize_vals.data(), usize_out.data(), 4);
+        CHECK(usize_out[0] == 1.0 && usize_out[1] == 8.0 && usize_out[2] == 16.0 && usize_out[3] == 43.0);
+
+        StaticArray<i32, 3> i32_vals{i32{0}, i32{5}, Limits<i32>::kMax};
+        StaticArray<f64, 3> i32_out{};
+        vmath::indices_0_to_1_f64(i32_vals.data(), i32_out.data(), 3);
+        CHECK(i32_out[0] == 1.0 && i32_out[1] == 6.0 && i32_out[2] == as<f64>(Limits<i32>::kMax) + 1.0);
+
+        StaticArray<u32, 3> u32_vals{u32{0}, u32{9}, Limits<u32>::kMax};
+        StaticArray<f64, 3> u32_out{};
+        vmath::indices_0_to_1_f64(u32_vals.data(), u32_out.data(), 3);
+        CHECK(u32_out[0] == 1.0 && u32_out[1] == 10.0 && u32_out[2] == as<f64>(Limits<u32>::kMax) + 1.0);
+    }
 }
 
 } // namespace

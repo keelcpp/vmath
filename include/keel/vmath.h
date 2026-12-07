@@ -2027,6 +2027,28 @@ void logical_to_float(const u8* in, T* out, usize n) noexcept;
 template <typename DstInt>
 void convert_saturate_round(const f64* in, DstInt* out, usize n) noexcept;
 
+void indices_0_to_1_f64_i32(const i32* in, f64* out, usize n) noexcept;
+void indices_0_to_1_f64_u32(const u32* in, f64* out, usize n) noexcept;
+void indices_0_to_1_f64_u64(const u64* in, f64* out, usize n) noexcept;
+
+template <typename Idx>
+    requires(IsIntegral<Idx> && !IsSame<RemoveCv<Idx>, bool> && (sizeof(Idx) == 4 || sizeof(Idx) == 8))
+inline void indices_0_to_1_f64(const Idx* in, f64* out, usize n) noexcept {
+    if constexpr (IsUnsigned<Idx>) {
+        if constexpr (sizeof(Idx) == 8) {
+            indices_0_to_1_f64_u64(reinterpret_cast<const u64*>(in), out, n);
+        } else {
+            indices_0_to_1_f64_u32(reinterpret_cast<const u32*>(in), out, n);
+        }
+    } else {
+        if constexpr (sizeof(Idx) == 4) {
+            indices_0_to_1_f64_i32(reinterpret_cast<const i32*>(in), out, n);
+        } else {
+            for (usize i = 0u; i < n; ++i) out[i] = as<f64>(in[i]) + 1.0;
+        }
+    }
+}
+
 template <RealScalar T>
 void pack_complex(const T* re, const T* im, Complex<T>* out, usize n) noexcept;
 

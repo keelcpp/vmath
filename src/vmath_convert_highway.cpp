@@ -154,7 +154,98 @@ void ConvertU32ToF64Loop(const u32* HWY_RESTRICT in, f64* HWY_RESTRICT out, usiz
     for (; i < n; ++i) out[i] = as<f64>(in[i]);
 }
 
-// ── Integer -> f32 ───────────────────────────────────────────────────────────
+void ConvertU64ToF64Loop(const u64* HWY_RESTRICT in, f64* HWY_RESTRICT out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f64> d64;
+    const hn::Rebind<u64, decltype(d64)> du64;
+    const auto zero = hn::Zero(du64);
+    const auto magic_bits = hn::Set(du64, 0x4330000000000000ULL);
+    const auto magic_sub = hn::Set(d64, 4503599627370496.0);
+    const usize lanes = hn::Lanes(d64);
+    for (; i + lanes <= n; i += lanes) {
+        const auto v = hn::LoadU(du64, in + i);
+        if (hn::AllTrue(du64, hn::Eq(hn::ShiftRight<52>(v), zero))) {
+            hn::StoreU(hn::Sub(hn::BitCast(d64, hn::Or(v, magic_bits)), magic_sub), d64, out + i);
+        } else {
+            for (usize k = 0; k < lanes; ++k) out[i + k] = as<f64>(in[i + k]);
+        }
+    }
+#endif
+    for (; i < n; ++i) out[i] = as<f64>(in[i]);
+}
+
+void ConvertI64ToF64Loop(const i64* HWY_RESTRICT in, f64* HWY_RESTRICT out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f64> d64;
+    const hn::Rebind<i64, decltype(d64)> di64;
+    const hn::Rebind<u64, decltype(d64)> du64;
+    const auto zero = hn::Zero(du64);
+    const auto bias = hn::Set(du64, u64{1} << 51);
+    const auto magic_bits = hn::Set(du64, 0x4330000000000000ULL);
+    const auto magic_sub = hn::Set(d64, 6755399441055744.0);
+    const usize lanes = hn::Lanes(d64);
+    for (; i + lanes <= n; i += lanes) {
+        const auto u = hn::Add(hn::BitCast(du64, hn::LoadU(di64, in + i)), bias);
+        if (hn::AllTrue(du64, hn::Eq(hn::ShiftRight<52>(u), zero))) {
+            hn::StoreU(hn::Sub(hn::BitCast(d64, hn::Or(u, magic_bits)), magic_sub), d64, out + i);
+        } else {
+            for (usize k = 0; k < lanes; ++k) out[i + k] = as<f64>(in[i + k]);
+        }
+    }
+#endif
+    for (; i < n; ++i) out[i] = as<f64>(in[i]);
+}
+
+void Indices0To1I32Loop(const i32* HWY_RESTRICT in, f64* HWY_RESTRICT out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f64> d64;
+    const hn::Rebind<i32, decltype(d64)> di32;
+    const auto one = hn::Set(d64, 1.0);
+    const usize lanes = hn::Lanes(d64);
+    for (; i + lanes <= n; i += lanes) {
+        hn::StoreU(hn::Add(hn::PromoteTo(d64, hn::LoadU(di32, in + i)), one), d64, out + i);
+    }
+#endif
+    for (; i < n; ++i) out[i] = as<f64>(in[i]) + 1.0;
+}
+
+void Indices0To1U32Loop(const u32* HWY_RESTRICT in, f64* HWY_RESTRICT out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f64> d64;
+    const hn::Rebind<u32, decltype(d64)> du32;
+    const auto one = hn::Set(d64, 1.0);
+    const usize lanes = hn::Lanes(d64);
+    for (; i + lanes <= n; i += lanes) {
+        hn::StoreU(hn::Add(hn::PromoteTo(d64, hn::LoadU(du32, in + i)), one), d64, out + i);
+    }
+#endif
+    for (; i < n; ++i) out[i] = as<f64>(in[i]) + 1.0;
+}
+
+void Indices0To1U64Loop(const u64* HWY_RESTRICT in, f64* HWY_RESTRICT out, usize n) {
+    usize i = 0;
+#if HWY_TARGET != HWY_SCALAR
+    const hn::ScalableTag<f64> d64;
+    const hn::Rebind<u64, decltype(d64)> du64;
+    const auto zero = hn::Zero(du64);
+    const auto magic_bits = hn::Set(du64, 0x4330000000000000ULL);
+    const auto magic_sub = hn::Set(d64, 4503599627370495.0);
+    const usize lanes = hn::Lanes(d64);
+    for (; i + lanes <= n; i += lanes) {
+        const auto v = hn::LoadU(du64, in + i);
+        if (hn::AllTrue(du64, hn::Eq(hn::ShiftRight<52>(v), zero))) {
+            hn::StoreU(hn::Sub(hn::BitCast(d64, hn::Or(v, magic_bits)), magic_sub), d64, out + i);
+        } else {
+            for (usize k = 0; k < lanes; ++k) out[i + k] = as<f64>(in[i + k]) + 1.0;
+        }
+    }
+#endif
+    for (; i < n; ++i) out[i] = as<f64>(in[i]) + 1.0;
+}
 
 void ConvertI8ToF32Loop(const i8* HWY_RESTRICT in, f32* HWY_RESTRICT out, usize n) {
     usize i = 0;
@@ -590,6 +681,11 @@ HWY_EXPORT(ConvertI32ToF64Loop);
 HWY_EXPORT(ConvertU8ToF64Loop);
 HWY_EXPORT(ConvertU16ToF64Loop);
 HWY_EXPORT(ConvertU32ToF64Loop);
+HWY_EXPORT(ConvertU64ToF64Loop);
+HWY_EXPORT(ConvertI64ToF64Loop);
+HWY_EXPORT(Indices0To1I32Loop);
+HWY_EXPORT(Indices0To1U32Loop);
+HWY_EXPORT(Indices0To1U64Loop);
 HWY_EXPORT(ConvertI8ToF32Loop);
 HWY_EXPORT(ConvertI16ToF32Loop);
 HWY_EXPORT(ConvertI32ToF32Loop);
@@ -670,7 +766,7 @@ void convert<i32, f64>(const i32* in, f64* out, usize n) noexcept {
 template <>
 void convert<i64, f64>(const i64* in, f64* out, usize n) noexcept {
     detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = as<f64>(in[i]);
+        HWY_DYNAMIC_DISPATCH(ConvertI64ToF64Loop)(in + s, out + s, e - s);
     }, detail::kCheapMaxWorkers);
 }
 template <>
@@ -694,7 +790,23 @@ void convert<u32, f64>(const u32* in, f64* out, usize n) noexcept {
 template <>
 void convert<u64, f64>(const u64* in, f64* out, usize n) noexcept {
     detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
-        for (usize i = s; i < e; ++i) out[i] = as<f64>(in[i]);
+        HWY_DYNAMIC_DISPATCH(ConvertU64ToF64Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+
+void indices_0_to_1_f64_i32(const i32* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(Indices0To1I32Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+void indices_0_to_1_f64_u32(const u32* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(Indices0To1U32Loop)(in + s, out + s, e - s);
+    }, detail::kCheapMaxWorkers);
+}
+void indices_0_to_1_f64_u64(const u64* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        HWY_DYNAMIC_DISPATCH(Indices0To1U64Loop)(in + s, out + s, e - s);
     }, detail::kCheapMaxWorkers);
 }
 

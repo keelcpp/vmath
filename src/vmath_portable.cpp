@@ -1678,6 +1678,22 @@ template <> void convert<u8, f64>(const u8* in, f64* out, usize n) noexcept { co
 template <> void convert<u16, f64>(const u16* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
 template <> void convert<u32, f64>(const u32* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
 template <> void convert<u64, f64>(const u64* in, f64* out, usize n) noexcept { convert_portable_loop(in, out, n); }
+
+void indices_0_to_1_f64_i32(const i32* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = as<f64>(in[i]) + 1.0;
+    }, detail::kCheapMaxWorkers);
+}
+void indices_0_to_1_f64_u32(const u32* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = as<f64>(in[i]) + 1.0;
+    }, detail::kCheapMaxWorkers);
+}
+void indices_0_to_1_f64_u64(const u64* in, f64* out, usize n) noexcept {
+    detail::parallel_run(n, kConvertThreshold, [=](usize s, usize e) {
+        for (usize i = s; i < e; ++i) out[i] = as<f64>(in[i]) + 1.0;
+    }, detail::kCheapMaxWorkers);
+}
 template <> void convert<i8, f32>(const i8* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
 template <> void convert<i16, f32>(const i16* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
 template <> void convert<i32, f32>(const i32* in, f32* out, usize n) noexcept { convert_portable_loop(in, out, n); }
