@@ -1019,6 +1019,73 @@ void test_next_pow2_exp_suite() {
     }
 }
 
+void test_rows_compaction_and_broadcast_suite() {
+    // sat_abs
+    {
+        StaticArray<i8, 4> in{Limits<i8>::kMin, i8{-5}, i8{0}, i8{12}};
+        StaticArray<i8, 4> out{};
+        vmath::sat_abs(in.data(), out.data(), 4);
+        CHECK(out[0] == Limits<i8>::kMax && out[1] == i8{5} && out[2] == i8{0} && out[3] == i8{12});
+    }
+
+    // compact_non_nan, scale, scalar_sub, convert_f64_to_char_trunc
+    {
+        const f64 nanv = Limits<f64>::quiet_nan();
+        f64 arr[5] = {1.0, nanv, 2.5, nanv, -4.0};
+        const usize k = vmath::compact_non_nan(arr, 5);
+        CHECK(k == 3u && arr[0] == 1.0 && arr[1] == 2.5 && arr[2] == -4.0);
+
+        f64 out[3]{};
+        vmath::scale<f64>(arr, 2.0, out, 3);
+        CHECK(out[0] == 2.0 && out[1] == 5.0 && out[2] == -8.0);
+
+        const f64 p[3] = {0.25, nanv, 0.75};
+        f64 comp[3]{};
+        vmath::scalar_sub<f64>(1.0, p, comp, 3);
+        CHECK(comp[0] == 0.75 && keel::is_nan(comp[1]) && comp[2] == 0.25);
+
+        const f64 codes[3] = {65.0, 66.9, 67.0};
+        char ch[3]{};
+        vmath::convert_f64_to_char_trunc(codes, ch, 3);
+        CHECK(ch[0] == 'A' && ch[1] == 'B' && ch[2] == 'C');
+    }
+
+    // row comparators & gather_rows_colmajor (3 rows x 2 cols column-major)
+    {
+        const f64 nanv = Limits<f64>::quiet_nan();
+        // row 0: [2, 10], row 1: [2, nan], row 2: [1, 99]
+        const f64 mat[6] = {2.0, 2.0, 1.0, 10.0, nanv, 99.0};
+        CHECK(vmath::cmp_rows_colmajor(mat, 3u, 2u, 2u, 0u) < 0);
+        CHECK(vmath::cmp_rows_colmajor(mat, 3u, 2u, 0u, 1u) < 0); // NaN > 10
+        CHECK(vmath::row_has_nan_colmajor(mat, 3u, 2u, 1u));
+        CHECK(!vmath::row_has_nan_colmajor(mat, 3u, 2u, 0u));
+
+        const i32 keys_asc[2] = {1, 2};
+        CHECK(vmath::cmp_rows_by_keys_colmajor(mat, 3u, 2u, 0u, 1u, keys_asc, 2u) < 0);
+        const i32 keys_desc[2] = {1, -2};
+        CHECK(vmath::cmp_rows_by_keys_colmajor(mat, 3u, 2u, 0u, 1u, keys_desc, 2u) > 0);
+
+        const usize idx[2] = {2u, 0u};
+        f64 gathered[4]{};
+        vmath::gather_rows_colmajor(mat, 3u, 2u, idx, 2u, gathered);
+        CHECK(gathered[0] == 1.0 && gathered[1] == 2.0 && gathered[2] == 99.0 && gathered[3] == 10.0);
+    }
+
+    // coalesce_broadcast_nd & broadcast_nd (2x1x3 + 1x4x1 -> 2x4x3)
+    {
+        const usize da[3] = {2u, 1u, 3u};
+        const usize db[3] = {1u, 4u, 1u};
+        const usize do3[3] = {2u, 4u, 3u};
+        const f64 a[6] = {1.0, 2.0, 10.0, 20.0, 100.0, 200.0};
+        const f64 b[4] = {0.1, 0.2, 0.3, 0.4};
+        f64 c[24]{};
+        vmath::broadcast_nd(a, ArrayRef<usize>(da, 3), b, ArrayRef<usize>(db, 3),
+                            c, ArrayRef<usize>(do3, 3), [](f64 x, f64 y) { return x + y; });
+        CHECK(near_rel_abs(c[0], 1.1, 1e-12, 1e-12));
+        CHECK(near_rel_abs(c[23], 200.4, 1e-12, 1e-12));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1039,6 +1106,7 @@ int main() {
     test_binary_broadcast_and_scans_suite<f64>();
     test_next_pow2_exp_suite<f32>();
     test_next_pow2_exp_suite<f64>();
+    test_rows_compaction_and_broadcast_suite();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);

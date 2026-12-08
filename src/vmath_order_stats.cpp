@@ -357,4 +357,104 @@ void histcounts_1d(
     }
 }
 
+usize compact_non_nan(f64* data, usize n) noexcept {
+    usize w = 0u;
+    for (usize i = 0u; i < n; ++i) {
+        if (!keel::is_nan(data[i])) {
+            if (w != i) data[w] = data[i];
+            ++w;
+        }
+    }
+    return w;
+}
+
+usize compact_non_nan(const f64* in, f64* out, usize n) noexcept {
+    usize w = 0u;
+    for (usize i = 0u; i < n; ++i) {
+        if (!keel::is_nan(in[i])) {
+            out[w++] = in[i];
+        }
+    }
+    return w;
+}
+
+i32 cmp_rows_colmajor(const f64* data, usize rows, usize cols,
+                      usize row_a, usize row_b) noexcept {
+    for (usize c = 0u; c < cols; ++c) {
+        const f64 av = data[c * rows + row_a];
+        const f64 bv = data[c * rows + row_b];
+        const bool a_nan = keel::is_nan(av);
+        const bool b_nan = keel::is_nan(bv);
+        if (a_nan && b_nan) continue;
+        if (a_nan) return 1;
+        if (b_nan) return -1;
+        if (av < bv) return -1;
+        if (av > bv) return 1;
+    }
+    return 0;
+}
+
+i32 cmp_rows_by_keys_colmajor(const f64* data, usize rows, usize cols,
+                              usize row_a, usize row_b,
+                              const i32* signed_cols_1based, usize n_keys) noexcept {
+    for (usize k = 0u; k < n_keys; ++k) {
+        const i32 raw_col = signed_cols_1based[k];
+        const bool desc = raw_col < 0;
+        const usize c_idx = as<usize>(desc ? -raw_col : raw_col) - 1u;
+        if (c_idx >= cols) continue;
+        const f64 av = data[c_idx * rows + row_a];
+        const f64 bv = data[c_idx * rows + row_b];
+        const bool a_nan = keel::is_nan(av);
+        const bool b_nan = keel::is_nan(bv);
+        if (a_nan && b_nan) continue;
+        if (a_nan) return desc ? -1 : 1;
+        if (b_nan) return desc ? 1 : -1;
+        if (av < bv) return desc ? 1 : -1;
+        if (av > bv) return desc ? -1 : 1;
+    }
+    return 0;
+}
+
+bool row_has_nan_colmajor(const f64* data, usize rows, usize cols, usize row) noexcept {
+    for (usize c = 0u; c < cols; ++c) {
+        if (keel::is_nan(data[c * rows + row])) return true;
+    }
+    return false;
+}
+
+CoalescedBroadcast coalesce_broadcast_nd(ArrayRef<usize> dims_a,
+                                           ArrayRef<usize> dims_b,
+                                           ArrayRef<usize> out_dims) noexcept {
+    CoalescedBroadcast cb{};
+    const usize na = dims_a.size();
+    const usize nb = dims_b.size();
+    const usize n_out = out_dims.size();
+
+    usize raw_a = 1u;
+    usize raw_b = 1u;
+    i32 m = 0;
+    for (usize i = 0u; i < n_out; ++i) {
+        const usize len = out_dims[i];
+        const usize a_len = (i < na) ? dims_a[i] : 1u;
+        const usize b_len = (i < nb) ? dims_b[i] : 1u;
+        const usize eff_a = (a_len == 1u) ? 0u : raw_a;
+        const usize eff_b = (b_len == 1u) ? 0u : raw_b;
+        raw_a *= a_len;
+        raw_b *= b_len;
+        if (len == 1u) continue;
+        if (m > 0 && eff_a == cb.stride_a[m - 1] * cb.dim[m - 1] &&
+            eff_b == cb.stride_b[m - 1] * cb.dim[m - 1]) {
+            cb.dim[m - 1] *= len;
+        } else {
+            if (as<usize>(m) >= kMaxBroadcastRank) break;
+            cb.dim[m] = len;
+            cb.stride_a[m] = eff_a;
+            cb.stride_b[m] = eff_b;
+            ++m;
+        }
+    }
+    cb.ndim = m;
+    return cb;
+}
+
 } // namespace keel::vmath

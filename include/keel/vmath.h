@@ -1,8 +1,12 @@
 #pragma once
 
+#include "keel/bits.h"
 #include "keel/complex.h"
 #include "keel/core.h"
+#include "keel/math.h"
+#include "keel/memory.h"
 #include "keel/ref.h"
+#include "keel/thread_pool.h"
 
 namespace keel::vmath {
 
@@ -2164,6 +2168,188 @@ inline usize compact_mask(ArrayRef<T> src, ArrayRef<u8> keep, MutArrayRef<T> out
         }
     }
     return w;
+}
+
+// ============================================================================
+// 11. Array Transforms, Row-Tuple Primitives & Coalesced N-D Broadcast
+// ============================================================================
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+inline void sat_abs(const IntT* in, IntT* out, usize n) noexcept {
+    if (n == 0u) return;
+    if constexpr (IsUnsigned<IntT>) {
+        if (in != out) mem_copy(out, in, n * sizeof(IntT));
+    } else {
+        for (usize i = 0u; i < n; ++i) out[i] = keel::sat_abs(in[i]);
+    }
+}
+
+[[nodiscard]] usize compact_non_nan(f64* data, usize n) noexcept;
+[[nodiscard]] usize compact_non_nan(const f64* in, f64* out, usize n) noexcept;
+
+template <VmathScalar T>
+inline void scale(const T* in, RealOf<T> factor, T* out, usize n) noexcept {
+    for (usize i = 0u; i < n; ++i) {
+        out[i] = in[i] * factor;
+    }
+}
+
+template <RealScalar T>
+inline void scalar_sub(T lhs, const T* in, T* out, usize n) noexcept {
+    for (usize i = 0u; i < n; ++i) {
+        out[i] = lhs - in[i];
+    }
+}
+
+inline void convert_f64_to_char_trunc(const f64* in, char* out, usize n) noexcept {
+    for (usize i = 0u; i < n; ++i) {
+        out[i] = as<char>(as<i32>(in[i]));
+    }
+}
+
+// Column-major 2-D matrix row-tuple comparators (NaN sorted strictly last unless negated) & gather
+[[nodiscard]] i32 cmp_rows_colmajor(const f64* data, usize rows, usize cols,
+                                    usize row_a, usize row_b) noexcept;
+
+[[nodiscard]] i32 cmp_rows_by_keys_colmajor(const f64* data, usize rows, usize cols,
+                                            usize row_a, usize row_b,
+                                            const i32* signed_cols_1based, usize n_keys) noexcept;
+
+[[nodiscard]] bool row_has_nan_colmajor(const f64* data, usize rows, usize cols, usize row) noexcept;
+
+template <typename T>
+inline void gather_rows_colmajor(const T* src, usize src_rows, usize cols,
+                                 const usize* row_indices, usize n_out_rows, T* dst) noexcept {
+    if (n_out_rows == 0u || cols == 0u) return;
+    for (usize c = 0u; c < cols; ++c) {
+        const T* src_col = src + c * src_rows;
+        T* dst_col = dst + c * n_out_rows;
+        for (usize r = 0u; r < n_out_rows; ++r) {
+            dst_col[r] = src_col[row_indices[r]];
+        }
+    }
+}
+
+inline constexpr usize kMaxBroadcastRank = 32u;
+
+struct CoalescedBroadcast {
+    usize dim[kMaxBroadcastRank]{};
+    usize stride_a[kMaxBroadcastRank]{};
+    usize stride_b[kMaxBroadcastRank]{};
+    i32 ndim = 0;
+};
+
+[[nodiscard]] CoalescedBroadcast coalesce_broadcast_nd(ArrayRef<usize> dims_a,
+                                                       ArrayRef<usize> dims_b,
+                                                       ArrayRef<usize> out_dims) noexcept;
+
+template <typename Ta, typename Tb, typename Tout, typename Op>
+inline void broadcast_inner_1d(const Ta* pa, usize sa0,
+                               const Tb* pb, usize sb0,
+                               Tout* dst, usize n, Op op) {
+    if (sa0 == 1u && sb0 == 1u) {
+        for (usize i = 0u; i < n; ++i) dst[i] = op(pa[i], pb[i]);
+    } else if (sa0 == 1u && sb0 == 0u) {
+        const Tb vb = pb[0];
+        for (usize i = 0u; i < n; ++i) dst[i] = op(pa[i], vb);
+    } else if (sa0 == 0u && sb0 == 1u) {
+        const Ta va = pa[0];
+        for (usize i = 0u; i < n; ++i) dst[i] = op(va, pb[i]);
+    } else {
+        const Tout v = op(pa[0], pb[0]);
+        for (usize i = 0u; i < n; ++i) dst[i] = v;
+    }
+}
+
+template <typename Ta, typename Tb, typename Tout, typename Op>
+void broadcast_nd(const Ta* pa, ArrayRef<usize> dims_a,
+                  const Tb* pb, ArrayRef<usize> dims_b,
+                  Tout* dst, ArrayRef<usize> out_dims, Op op,
+                  usize par_threshold = 262144u, u32 max_workers = 6u) {
+    usize total = 1u;
+    for (usize i = 0u; i < out_dims.size(); ++i) total *= out_dims[i];
+    if (out_dims.empty() || total == 0u) return;
+
+    const CoalescedBroadcast cb = coalesce_broadcast_nd(dims_a, dims_b, out_dims);
+    if (cb.ndim == 0) {
+        dst[0] = op(pa[0], pb[0]);
+        return;
+    }
+
+    const usize n0 = cb.dim[0];
+    const usize sa0 = cb.stride_a[0];
+    const usize sb0 = cb.stride_b[0];
+
+    if (cb.ndim == 1) {
+        keel::parallel_for(n0, par_threshold,
+            [=](usize s, usize e) {
+                broadcast_inner_1d(pa + s * sa0, sa0, pb + s * sb0, sb0, dst + s, e - s, op);
+            },
+            max_workers);
+        return;
+    }
+
+    if (cb.ndim == 2) {
+        const usize n1 = cb.dim[1];
+        const usize sa1 = cb.stride_a[1];
+        const usize sb1 = cb.stride_b[1];
+        const bool do_par = (total >= par_threshold) && (n1 >= 2u);
+        const usize thresh = do_par ? usize{2} : Limits<usize>::kMax;
+        const u32 workers = do_par ? max_workers : u32{1};
+        keel::parallel_for(n1, thresh,
+            [=](usize c0, usize c1) {
+                for (usize c = c0; c < c1; ++c) {
+                    broadcast_inner_1d(pa + c * sa1, sa0, pb + c * sb1, sb0, dst + c * n0, n0, op);
+                }
+            },
+            workers);
+        return;
+    }
+
+    usize outer_count = 1u;
+    for (i32 k = 1; k < cb.ndim; ++k) outer_count *= cb.dim[k];
+
+    const bool do_par = (total >= par_threshold) && (outer_count >= 2u);
+    const usize thresh = do_par ? usize{2} : Limits<usize>::kMax;
+    const u32 workers = do_par ? max_workers : u32{1};
+    keel::parallel_for(outer_count, thresh,
+        [=](usize u0, usize u1) {
+            usize coords[kMaxBroadcastRank]{};
+            usize rem = u0;
+            usize a_off = 0u;
+            usize b_off = 0u;
+            for (i32 k = 1; k < cb.ndim; ++k) {
+                const usize idx = rem % cb.dim[k];
+                rem /= cb.dim[k];
+                coords[k] = idx;
+                a_off += idx * cb.stride_a[k];
+                b_off += idx * cb.stride_b[k];
+            }
+            for (usize u = u0; u < u1; ++u) {
+                broadcast_inner_1d(pa + a_off, sa0, pb + b_off, sb0, dst + u * n0, n0, op);
+                for (i32 k = 1; k < cb.ndim; ++k) {
+                    ++coords[k];
+                    a_off += cb.stride_a[k];
+                    b_off += cb.stride_b[k];
+                    if (coords[k] < cb.dim[k]) break;
+                    a_off -= coords[k] * cb.stride_a[k];
+                    b_off -= coords[k] * cb.stride_b[k];
+                    coords[k] = 0u;
+                }
+            }
+        },
+        workers);
+}
+
+template <typename Tin, typename Tout, typename Op>
+inline void unary_map(const Tin* src, Tout* dst, usize n, Op op,
+                      usize par_threshold = 262144u, u32 max_workers = 6u) {
+    keel::parallel_for(n, par_threshold,
+        [=](usize s, usize e) {
+            for (usize i = s; i < e; ++i) dst[i] = op(src[i]);
+        },
+        max_workers);
 }
 
 } // namespace keel::vmath
