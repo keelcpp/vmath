@@ -62,6 +62,7 @@ endif()
 
 set(KEEL_VMATH_SOURCES
     src/vmath_order_stats.cpp
+    src/vmath_tensor_ops.cpp
     src/vmath_fused_scalar.cpp
     src/vmath_fused_complex.cpp
 )

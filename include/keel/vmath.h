@@ -2414,3 +2414,5 @@ bool broadcast_mixed_complex_2d(
 void real_to_f32(const c64* x, f32* out, usize n) noexcept;
 
 } // namespace keel::vmath
+
+#include "keel/vmath/tensor_ops.h"

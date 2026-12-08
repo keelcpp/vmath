@@ -1591,6 +1591,378 @@ void test_vmath_fused_suite() {
     CHECK(u16_out[0] == 1u && u16_out[1] == 12u && u16_out[2] == 100u && u16_out[3] == 1u);
 }
 
+void test_tensor_ops_suite() {
+    const f64 nanv = Limits<f64>::quiet_nan();
+    const f32 nanf = Limits<f32>::quiet_nan();
+
+    // 1. for_each_slice_bno: B=1 (mutates slice in place without corrupting src), B>1 (32x32 tiles), N=0, large parallel
+    {
+        const f64 src1[6] = {10.0, 20.0, 30.0, 40.0, 50.0, 60.0};
+        f64 sums1[2]{};
+        vmath::for_each_slice_bno(src1, 1u, 3u, 2u, [&](usize out_idx, f64* slice, usize len) {
+            CHECK(len == 3u);
+            f64 s = 0.0;
+            for (usize i = 0u; i < len; ++i) {
+                s += slice[i];
+                slice[i] = -999.0; // must not affect src1
+            }
+            sums1[out_idx] = s;
+        });
+        CHECK(sums1[0] == 60.0 && sums1[1] == 150.0);
+        CHECK(src1[0] == 10.0 && src1[5] == 60.0);
+
+        // N == 0 case
+        usize empty_calls = 0u;
+        vmath::for_each_slice_bno(src1, 3u, 0u, 2u, [&](usize out_idx, f64* slice, usize len) {
+            CHECK(out_idx == empty_calls);
+            CHECK(slice == nullptr && len == 0u);
+            ++empty_calls;
+        });
+        CHECK(empty_calls == 6u);
+
+        // B=35, N=37, O=2 (> 32x32 tile size AND total = 2590; also large > 32768)
+        constexpr usize kB = 35u;
+        constexpr usize kN = 37u;
+        constexpr usize kO = 2u;
+        Array<f64> tensor(kB * kN * kO);
+        for (usize o = 0u; o < kO; ++o) {
+            for (usize k = 0u; k < kN; ++k) {
+                for (usize b = 0u; b < kB; ++b) {
+                    tensor[(o * kN + k) * kB + b] = as<f64>(o * 10000u + b * 100u + k);
+                }
+            }
+        }
+        Array<f64> out_sums(kB * kO, 0.0);
+        vmath::for_each_slice_bno(tensor.data(), kB, kN, kO, [&](usize out_idx, f64* slice, usize len) {
+            CHECK(len == kN);
+            f64 s = 0.0;
+            for (usize k = 0u; k < len; ++k) s += slice[k];
+            out_sums[out_idx] = s;
+        });
+        for (usize o = 0u; o < kO; ++o) {
+            for (usize b = 0u; b < kB; ++b) {
+                f64 expected = 0.0;
+                for (usize k = 0u; k < kN; ++k) expected += as<f64>(o * 10000u + b * 100u + k);
+                CHECK(out_sums[o * kB + b] == expected);
+            }
+        }
+
+        // Large tensor (>= 32768) for parallel path
+        constexpr usize kLB = 40u;
+        constexpr usize kLN = 40u;
+        constexpr usize kLO = 25u;
+        Array<f64> big_t(kLB * kLN * kLO, 1.0);
+        Array<f64> big_out(kLB * kLO, 0.0);
+        vmath::for_each_slice_bno(big_t.data(), kLB, kLN, kLO, [&](usize out_idx, f64* slice, usize len) {
+            f64 s = 0.0;
+            for (usize k = 0u; k < len; ++k) s += slice[k];
+            big_out[out_idx] = s;
+        });
+        CHECK(big_out[0] == 40.0 && big_out[kLB * kLO - 1u] == 40.0);
+    }
+
+    // 2. Sum / Mean kernels
+    {
+        const f32 sf[6] = {1.5f, nanf, 2.5f, 3.0f, -1.0f, 4.0f};
+        CHECK(is_nan(vmath::sum_f32_as_f64(sf, 6u)));
+        CHECK(is_nan(vmath::sum_f32_as_f64(sf, 6u, false)));
+        CHECK(near_rel_abs(vmath::sum_f32_as_f64(sf, 6u, true), 10.0, 1e-12, 1e-12));
+        CHECK(vmath::sum_f32_as_f64(nullptr, 0u) == 0.0);
+
+        constexpr usize kParN = 262144u + 17u;
+        Array<f64> par_vec(kParN, 0.5);
+        CHECK(near_rel_abs(vmath::sum_f64_parallel(par_vec.data(), kParN), as<f64>(kParN) * 0.5, 1e-12, 1e-12));
+
+        // BNO f64 sum/mean (omit_nan false/true, empty n_slice=0)
+        // Shape 2x3x2: col-major
+        const f64 d_bno[12] = {
+            1.0, 2.0, 3.0, nanv, 5.0, 6.0,
+            7.0, 8.0, nanv, nanv, 11.0, 12.0
+        };
+        f64 d_out[4]{};
+        vmath::reduce_sum_mean_bno_f64(d_bno, 1u, 3u, 4u, false, false, d_out);
+        CHECK(d_out[0] == 6.0 && is_nan(d_out[1]) && is_nan(d_out[2]) && is_nan(d_out[3]));
+        vmath::reduce_sum_mean_bno_f64(d_bno, 1u, 3u, 4u, true, true, d_out);
+        CHECK(d_out[0] == 2.0 && d_out[1] == 5.5 && d_out[2] == 7.5 && d_out[3] == 11.5);
+
+        vmath::reduce_sum_mean_bno_f64(d_bno, 2u, 3u, 2u, true, true, d_out);
+        CHECK(near_rel_abs(d_out[0], 3.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(d_out[1], 4.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(d_out[2], 9.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(d_out[3], 10.0, 1e-12, 1e-12));
+
+        const f64 all_nan[3] = {nanv, nanv, nanv};
+        f64 an_out[1]{};
+        vmath::reduce_sum_mean_bno_f64(all_nan, 1u, 3u, 1u, false, true, an_out);
+        CHECK(an_out[0] == 0.0);
+        vmath::reduce_sum_mean_bno_f64(all_nan, 1u, 3u, 1u, true, true, an_out);
+        CHECK(is_nan(an_out[0]));
+        vmath::reduce_sum_mean_bno_f64(all_nan, 2u, 0u, 1u, false, false, d_out);
+        CHECK(d_out[0] == 0.0 && d_out[1] == 0.0);
+        vmath::reduce_sum_mean_bno_f64(all_nan, 2u, 0u, 1u, true, false, d_out);
+        CHECK(is_nan(d_out[0]) && is_nan(d_out[1]));
+
+        // BNO f32 -> f64
+        const f32 f_bno[6] = {1.0f, nanf, 3.0f, 4.0f, 5.0f, 6.0f};
+        f64 f_out[3]{};
+        vmath::reduce_sum_mean_bno_f32_to_f64(f_bno, 1u, 2u, 3u, true, true, f_out);
+        CHECK(f_out[0] == 1.0 && f_out[1] == 3.5 && f_out[2] == 5.5);
+        vmath::reduce_sum_mean_bno_f32_to_f64(f_bno, 2u, 3u, 1u, false, true, f_out);
+        CHECK(f_out[0] == 9.0 && f_out[1] == 10.0);
+
+        // BNO u8 -> f64 (logical)
+        const u8 u_bno[6] = {0u, 5u, 1u, 0u, 2u, 3u};
+        f64 u_out[3]{};
+        vmath::reduce_sum_mean_bno_u8_to_f64(u_bno, 1u, 2u, 3u, false, u_out);
+        CHECK(u_out[0] == 1.0 && u_out[1] == 1.0 && u_out[2] == 2.0);
+        vmath::reduce_sum_mean_bno_u8_to_f64(u_bno, 2u, 3u, 1u, true, u_out);
+        CHECK(near_rel_abs(u_out[0], 2.0 / 3.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(u_out[1], 2.0 / 3.0, 1e-12, 1e-12));
+    }
+
+    // 3. Min/Max with 1-based index
+    {
+        const f64 mm1[5] = {nanv, 4.0, 1.0, 4.0, 2.0};
+        f64 mv = 0.0;
+        f64 mi = 0.0;
+        vmath::reduce_minmax_1d(mm1, 5u, true, false, mv, mi);
+        CHECK(is_nan(mv) && mi == 1.0);
+        vmath::reduce_minmax_1d(mm1, 5u, true, true, mv, mi);
+        CHECK(mv == 4.0 && mi == 2.0); // first index on tie
+        vmath::reduce_minmax_1d(mm1, 5u, false, true, mv, mi);
+        CHECK(mv == 1.0 && mi == 3.0);
+
+        const f64 mm_allnan[3] = {nanv, nanv, nanv};
+        vmath::reduce_minmax_1d(mm_allnan, 3u, false, true, mv, mi);
+        CHECK(is_nan(mv) && mi == 1.0);
+
+        // Large 1D parallel minmax (> 65536)
+        constexpr usize kBigMM = 70000u;
+        Array<f64> big_mm(kBigMM, 1.0);
+        big_mm[0] = nanv;
+        big_mm[66000] = 99.0;
+        big_mm[67000] = 99.0;
+        vmath::reduce_minmax_1d(big_mm.data(), kBigMM, true, true, mv, mi);
+        CHECK(mv == 99.0 && mi == 66001.0);
+
+        // Integer BNO
+        const i32 imm[6] = {-5, 10, 3, -10, 7, 10};
+        i32 ival[2]{};
+        f64 iidx[2]{};
+        vmath::reduce_minmax_bno(imm, 2u, 3u, 1u, true, false, ival, iidx);
+        CHECK(ival[0] == 7 && iidx[0] == 3.0);
+        CHECK(ival[1] == 10 && iidx[1] == 1.0);
+
+        // Complex 1D and BNO (all-real vs complex mag/angle)
+        const c64 cx_real[3] = {c64(-5.0, 0.0), c64(2.0, 0.0), c64(nanv, 0.0)};
+        c64 cv{};
+        f64 ci = 0.0;
+        vmath::reduce_minmax_complex_1d(cx_real, 3u, true, true, cv, ci);
+        CHECK(cv.re == 2.0 && cv.im == 0.0 && ci == 2.0);
+        vmath::reduce_minmax_complex_1d(cx_real, 3u, false, true, cv, ci);
+        CHECK(cv.re == -5.0 && cv.im == 0.0 && ci == 1.0);
+
+        // Tie in magnitude: (0, -2) angle -pi/2 < (0, 2) angle +pi/2 < (-2, 0) angle pi
+        const c64 cx_tie[3] = {c64(-2.0, 0.0), c64(0.0, 2.0), c64(0.0, -2.0)};
+        vmath::reduce_minmax_complex_1d(cx_tie, 3u, true, false, cv, ci);
+        CHECK(cv.re == -2.0 && cv.im == 0.0 && ci == 1.0);
+        vmath::reduce_minmax_complex_1d(cx_tie, 3u, false, false, cv, ci);
+        CHECK(cv.re == 0.0 && cv.im == -2.0 && ci == 3.0);
+
+        c64 cb_out[2]{};
+        f64 cb_idx[2]{};
+        const c64 cb_in[6] = {c64(1.0, 1.0), c64(2.0, 0.0), c64(3.0, 0.0), c64(0.0, 1.0), c64(nanv, 0.0), c64(0.0, 5.0)};
+        vmath::reduce_minmax_complex_bno(cb_in, 2u, 3u, 1u, true, true, cb_out, cb_idx);
+        CHECK(cb_out[0].re == 3.0 && cb_idx[0] == 2.0);
+        CHECK(cb_out[1].im == 5.0 && cb_idx[1] == 3.0);
+    }
+
+    // 4. Strided any/all
+    {
+        const f64 da[6] = {0.0, 1.0, nanv, 0.0, 2.0, 3.0};
+        u8 dst_b[2]{};
+        vmath::reduce_any_all_bno_f64(da, 2u, 3u, 1u, true, dst_b);
+        CHECK(dst_b[0] == 1u && dst_b[1] == 1u);
+        vmath::reduce_any_all_bno_f64(da, 2u, 3u, 1u, false, dst_b);
+        CHECK(dst_b[0] == 0u && dst_b[1] == 0u);
+
+        const u8 ua[4] = {1u, 0u, 1u, 2u};
+        vmath::reduce_any_all_bno_u8(ua, 1u, 2u, 2u, false, dst_b);
+        CHECK(dst_b[0] == 0u && dst_b[1] == 1u);
+        vmath::reduce_any_all_bno_u8(ua, 2u, 0u, 1u, true, dst_b);
+        CHECK(dst_b[0] == 0u && dst_b[1] == 0u);
+        vmath::reduce_any_all_bno_u8(ua, 2u, 0u, 1u, false, dst_b);
+        CHECK(dst_b[0] == 1u && dst_b[1] == 1u);
+
+        const c64 ca[4] = {c64(0.0, 0.0), c64(0.0, 1.0), c64(1.0, 0.0), c64(0.0, 0.0)};
+        vmath::reduce_any_all_bno_c64(ca, 2u, 2u, 1u, true, dst_b);
+        CHECK(dst_b[0] == 1u && dst_b[1] == 1u);
+        vmath::reduce_any_all_bno_c64(ca, 2u, 2u, 1u, false, dst_b);
+        CHECK(dst_b[0] == 0u && dst_b[1] == 0u);
+    }
+
+    // 5. Cumulative scans & diff
+    {
+        const f64 cs_in[4] = {nanv, 2.0, nanv, 3.0};
+        f64 cs_out[4]{};
+        vmath::cumscan_bno_f64(vmath::CumScanOp::Sum, cs_in, 1u, 4u, 1u, false, true, cs_out);
+        CHECK(cs_out[0] == 0.0 && cs_out[1] == 2.0 && cs_out[2] == 2.0 && cs_out[3] == 5.0);
+        vmath::cumscan_bno_f64(vmath::CumScanOp::Prod, cs_in, 1u, 4u, 1u, true, true, cs_out);
+        CHECK(cs_out[3] == 3.0 && cs_out[2] == 3.0 && cs_out[1] == 6.0 && cs_out[0] == 6.0);
+        vmath::cumscan_bno_f64(vmath::CumScanOp::Max, cs_in, 1u, 4u, 1u, false, true, cs_out);
+        CHECK(is_nan(cs_out[0]) && cs_out[1] == 2.0 && cs_out[2] == 2.0 && cs_out[3] == 3.0);
+        vmath::cumscan_bno_f64(vmath::CumScanOp::Min, cs_in, 1u, 4u, 1u, false, false, cs_out);
+        CHECK(is_nan(cs_out[0]) && is_nan(cs_out[1]) && is_nan(cs_out[2]) && is_nan(cs_out[3]));
+
+        // Strided B=2 cumsum reverse
+        const f64 bcs_in[6] = {1.0, 10.0, 2.0, 20.0, 3.0, 30.0};
+        f64 bcs_out[6]{};
+        vmath::cumscan_bno_f64(vmath::CumScanOp::Sum, bcs_in, 2u, 3u, 1u, true, false, bcs_out);
+        CHECK(bcs_out[0] == 6.0 && bcs_out[2] == 5.0 && bcs_out[4] == 3.0);
+        CHECK(bcs_out[1] == 60.0 && bcs_out[3] == 50.0 && bcs_out[5] == 30.0);
+
+        // Complex cumsum/cummax
+        const c64 cx_cs[3] = {c64(nanv, 0.0), c64(1.0, 2.0), c64(2.0, 0.0)};
+        c64 cx_out[3]{};
+        vmath::cumscan_bno_c64(vmath::CumScanOp::Sum, cx_cs, 1u, 3u, 1u, false, true, cx_out);
+        CHECK(cx_out[0] == c64(0.0, 0.0) && cx_out[1] == c64(1.0, 2.0) && cx_out[2] == c64(3.0, 2.0));
+        vmath::cumscan_bno_c64(vmath::CumScanOp::Max, cx_cs, 1u, 3u, 1u, false, true, cx_out);
+        CHECK(is_nan(cx_out[0].re) && cx_out[1] == c64(1.0, 2.0) && cx_out[2] == c64(1.0, 2.0));
+
+        // Saturating integer cumsum / cumprod
+        const i8 is_in[3] = {100, 50, -30};
+        i8 is_out[3]{};
+        vmath::cumscan_bno_int_sat(vmath::CumScanOp::Sum, is_in, 1u, 3u, 1u, false, is_out);
+        CHECK(is_out[0] == 100 && is_out[1] == 127 && is_out[2] == 97);
+        const u8 us_in[3] = {20, 20, 2};
+        u8 us_out[3]{};
+        vmath::cumscan_bno_int_sat(vmath::CumScanOp::Prod, us_in, 1u, 3u, 1u, false, us_out);
+        CHECK(us_out[0] == 20 && us_out[1] == 255 && us_out[2] == 255);
+
+        // diff_once
+        f64 df_out[4]{};
+        vmath::diff_once_bno_f64(bcs_in, 2u, 3u, 1u, df_out);
+        CHECK(df_out[0] == 1.0 && df_out[1] == 10.0 && df_out[2] == 1.0 && df_out[3] == 10.0);
+
+        const i8 di_in[3] = {-100, 100, -120};
+        i8 di_out[2]{};
+        vmath::diff_once_bno_int_sat(di_in, 1u, 3u, 1u, di_out);
+        CHECK(di_out[0] == 127 && di_out[1] == -128);
+    }
+
+    // 6. Sorting, sortrows, topkrows & nonzeros
+    {
+        const f64 s_in[6] = {3.0, nanv, 1.0, 2.0, 2.0, -1.0};
+        f64 s_val[6]{};
+        f64 s_idx[6]{};
+        vmath::sort_values_bno(s_in, 1u, 6u, 1u, false, vmath::SortNanPlacement::First, s_val);
+        CHECK(is_nan(s_val[0]) && s_val[1] == -1.0 && s_val[5] == 3.0);
+
+        vmath::sort_with_indices_bno_f64(s_in, 1u, 6u, 1u, false, vmath::SortNanPlacement::Last, s_val, s_idx);
+        CHECK(s_val[0] == -1.0 && s_idx[0] == 6.0);
+        CHECK(s_val[1] == 1.0 && s_idx[1] == 3.0);
+        CHECK(s_val[2] == 2.0 && s_idx[2] == 4.0);
+        CHECK(s_val[3] == 2.0 && s_idx[3] == 5.0);
+        CHECK(s_val[4] == 3.0 && s_idx[4] == 1.0);
+        CHECK(is_nan(s_val[5]) && s_idx[5] == 2.0);
+
+        // Strided B=2 sort_with_indices
+        const f64 sb_in[6] = {3.0, 10.0, 1.0, 30.0, 2.0, 20.0};
+        vmath::sort_with_indices_bno_f64(sb_in, 2u, 3u, 1u, true, vmath::SortNanPlacement::Auto, s_val, s_idx);
+        CHECK(s_val[0] == 3.0 && s_val[2] == 2.0 && s_val[4] == 1.0);
+        CHECK(s_idx[0] == 1.0 && s_idx[2] == 3.0 && s_idx[4] == 2.0);
+        CHECK(s_val[1] == 30.0 && s_val[3] == 20.0 && s_val[5] == 10.0);
+        CHECK(s_idx[1] == 2.0 && s_idx[3] == 3.0 && s_idx[5] == 1.0);
+
+        // sort_complex_bno
+        const c64 cx_s[4] = {c64(0.0, 2.0), c64(nanv, 0.0), c64(0.0, -2.0), c64(1.0, 0.0)};
+        c64 cx_sv[4]{};
+        f64 cx_si[4]{};
+        vmath::sort_complex_bno(cx_s, 1u, 4u, 1u, false, vmath::SortNanPlacement::Auto, cx_sv, cx_si);
+        CHECK(cx_sv[0] == c64(1.0, 0.0) && cx_si[0] == 4.0);
+        CHECK(cx_sv[1] == c64(0.0, -2.0) && cx_si[1] == 3.0);
+        CHECK(cx_sv[2] == c64(0.0, 2.0) && cx_si[2] == 1.0);
+        CHECK(is_nan(cx_sv[3].re) && cx_si[3] == 2.0);
+
+        // sortrows_perm_f64 (4x2 col-major)
+        const f64 sr_mat[8] = {
+            2.0, 1.0, 2.0, 1.0,
+            10.0, 30.0, 5.0, 20.0
+        };
+        usize perm[4]{};
+        const i32 sr_keys[2] = {1, -2};
+        vmath::sortrows_perm_f64(sr_mat, 4u, 2u, ArrayRef<i32>(sr_keys, 2u), perm);
+        CHECK(perm[0] == 1u && perm[1] == 3u && perm[2] == 0u && perm[3] == 2u);
+
+        // sortrows_perm_c64
+        const c64 src_mat[4] = {c64(0.0, 2.0), c64(1.0, 0.0), c64(0.0, -2.0), c64(nanv, 0.0)};
+        vmath::sortrows_perm_c64(src_mat, 4u, 1u, ArrayRef<i32>(), perm);
+        CHECK(perm[0] == 1u && perm[1] == 2u && perm[2] == 0u && perm[3] == 3u);
+
+        // topkrows_perm_f64
+        const f64 tk_mat[8] = {
+            1.0, 3.0, nanv, 3.0,
+            5.0, 1.0, 99.0, 2.0
+        };
+        const usize tk_cols[2] = {0u, 1u};
+        const u8 tk_desc[2] = {1u, 0u};
+        usize tk_perm[2]{};
+        vmath::topkrows_perm_f64(tk_mat, 4u, 2u, 2u, ArrayRef<usize>(tk_cols, 2u), ArrayRef<u8>(tk_desc, 2u), tk_perm);
+        CHECK(tk_perm[0] == 1u && tk_perm[1] == 3u);
+
+        // count_nonzero + write_nonzero_1based
+        CHECK(vmath::count_nonzero(s_in, 6u) == 6u);
+        const f64 nz_f[5] = {0.0, -0.0, 3.0, nanv, 0.0};
+        CHECK(vmath::count_nonzero(nz_f, 5u) == 2u);
+        f64 nz_idx[2]{};
+        vmath::write_nonzero_1based_f64(nz_f, 5u, nz_idx);
+        CHECK(nz_idx[0] == 3.0 && nz_idx[1] == 4.0);
+
+        const u8 nz_u[4] = {0u, 1u, 0u, 7u};
+        CHECK(vmath::count_nonzero(nz_u, 4u) == 2u);
+        vmath::write_nonzero_1based_u8(nz_u, 4u, nz_idx);
+        CHECK(nz_idx[0] == 2.0 && nz_idx[1] == 4.0);
+    }
+
+    // 7. Spacing & Grid generators
+    {
+        f64 ls[5]{};
+        vmath::linspace_f64(-2.0, 2.0, 5u, ls);
+        CHECK(ls[0] == -2.0 && ls[1] == -1.0 && ls[2] == 0.0 && ls[3] == 1.0 && ls[4] == 2.0);
+        vmath::linspace_f64(3.0, 9.0, 1u, ls);
+        CHECK(ls[0] == 9.0);
+
+        f64 lg[3]{};
+        vmath::logspace_f64(0.0, 2.0, 3u, lg);
+        CHECK(near_rel_abs(lg[0], 1.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(lg[1], 10.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(lg[2], 100.0, 1e-12, 1e-12));
+
+        const f64 gx[2] = {1.0, 2.0};
+        const f64 gy[3] = {10.0, 20.0, 30.0};
+        const f64 gz[2] = {100.0, 200.0};
+        f64 mx[6]{}, my[6]{};
+        vmath::meshgrid_2d_f64(ArrayRef<f64>(gx, 2u), ArrayRef<f64>(gy, 3u), mx, my);
+        // [3, 2]: col 0 -> x=1, y=[10,20,30]; col 1 -> x=2, y=[10,20,30]
+        CHECK(mx[0] == 1.0 && mx[2] == 1.0 && mx[3] == 2.0 && mx[5] == 2.0);
+        CHECK(my[0] == 10.0 && my[2] == 30.0 && my[3] == 10.0 && my[5] == 30.0);
+
+        vmath::ndgrid_2d_f64(ArrayRef<f64>(gx, 2u), ArrayRef<f64>(gy, 3u), mx, my);
+        // [2, 3]: col c -> x=[1,2], y=gy[c]
+        CHECK(mx[0] == 1.0 && mx[1] == 2.0 && mx[4] == 1.0 && mx[5] == 2.0);
+        CHECK(my[0] == 10.0 && my[1] == 10.0 && my[4] == 30.0 && my[5] == 30.0);
+
+        f64 mx3[12]{}, my3[12]{}, mz3[12]{};
+        vmath::meshgrid_3d_f64(ArrayRef<f64>(gx, 2u), ArrayRef<f64>(gy, 3u), ArrayRef<f64>(gz, 2u),
+                               mx3, my3, mz3);
+        CHECK(mx3[0] == 1.0 && mx3[9] == 2.0 && my3[8] == 30.0 && mz3[0] == 100.0 && mz3[6] == 200.0);
+
+        vmath::ndgrid_3d_f64(ArrayRef<f64>(gx, 2u), ArrayRef<f64>(gy, 3u), ArrayRef<f64>(gz, 2u),
+                               mx3, my3, mz3);
+        CHECK(mx3[0] == 1.0 && mx3[1] == 2.0 && my3[4] == 30.0 && mz3[0] == 100.0 && mz3[6] == 200.0);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1616,6 +1988,7 @@ int main() {
     test_cmp_suite();
     test_mixed_complex_suite();
     test_vmath_fused_suite();
+    test_tensor_ops_suite();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);
