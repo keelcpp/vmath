@@ -2010,6 +2010,8 @@ extern template bool all_nonzero<u8>(const u8*, usize) noexcept;
 [[nodiscard]] inline f64 median_readonly(ArrayRef<f64> src) noexcept {
     return median_readonly(src.data(), src.size());
 }
+[[nodiscard]] f64 variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept;
+[[nodiscard]] f64 nan_variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept;
 
 // 1-D histogram edge uniformity check & binning (last bin right-closed)
 [[nodiscard]] bool edges_are_uniform(const f64* edges, usize n_edges, f64& out_step) noexcept;
@@ -2351,5 +2353,64 @@ inline void unary_map(const Tin* src, Tout* dst, usize n, Op op,
         },
         max_workers);
 }
+
+// ============================================================================
+// 12. Relational Comparisons & Mixed Real-Complex Binary Kernels
+// ============================================================================
+
+enum class CmpOp : u8 { Eq = 0, Ne = 1, Lt = 2, Gt = 3, Le = 4, Ge = 5 };
+
+[[nodiscard]] constexpr CmpOp flip_cmp(CmpOp op) noexcept {
+    switch (op) {
+        case CmpOp::Eq: return CmpOp::Eq;
+        case CmpOp::Ne: return CmpOp::Ne;
+        case CmpOp::Lt: return CmpOp::Gt;
+        case CmpOp::Gt: return CmpOp::Lt;
+        case CmpOp::Le: return CmpOp::Ge;
+        case CmpOp::Ge: return CmpOp::Le;
+    }
+    return op;
+}
+
+template <typename T>
+    requires(IsSame<T, f64> || IsSame<T, f32> || IsSame<T, i32> || IsSame<T, u8>)
+void cmp_vv(CmpOp op, const T* a, const T* b, u8* out, usize n) noexcept;
+
+template <typename T>
+    requires(IsSame<T, f64> || IsSame<T, f32> || IsSame<T, i32> || IsSame<T, u8>)
+void cmp_vs(CmpOp op, const T* a, T s, u8* out, usize n) noexcept;
+
+template <typename T>
+    requires(IsSame<T, u8> || IsSame<T, i32>)
+void cmp_int_vs_f64(CmpOp op, const T* a, f64 s, u8* out, usize n) noexcept;
+
+extern template void cmp_vv<f64>(CmpOp, const f64*, const f64*, u8*, usize) noexcept;
+extern template void cmp_vv<f32>(CmpOp, const f32*, const f32*, u8*, usize) noexcept;
+extern template void cmp_vv<i32>(CmpOp, const i32*, const i32*, u8*, usize) noexcept;
+extern template void cmp_vv<u8>(CmpOp, const u8*, const u8*, u8*, usize) noexcept;
+
+extern template void cmp_vs<f64>(CmpOp, const f64*, f64, u8*, usize) noexcept;
+extern template void cmp_vs<f32>(CmpOp, const f32*, f32, u8*, usize) noexcept;
+extern template void cmp_vs<i32>(CmpOp, const i32*, i32, u8*, usize) noexcept;
+extern template void cmp_vs<u8>(CmpOp, const u8*, u8, u8*, usize) noexcept;
+
+extern template void cmp_int_vs_f64<u8>(CmpOp, const u8*, f64, u8*, usize) noexcept;
+extern template void cmp_int_vs_f64<i32>(CmpOp, const i32*, f64, u8*, usize) noexcept;
+
+enum class MixedOperandTag : u8 { Complex = 0, Double = 1, Single = 2 };
+
+bool mixed_complex_span(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, usize stride_a,
+    const void* b, MixedOperandTag tb, usize stride_b,
+    c64* out, usize n) noexcept;
+
+bool broadcast_mixed_complex_2d(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, usize ar, usize ac,
+    const void* b, MixedOperandTag tb, usize br, usize bc,
+    c64* out, usize out_r, usize out_c) noexcept;
+
+void real_to_f32(const c64* x, f32* out, usize n) noexcept;
 
 } // namespace keel::vmath

@@ -4,6 +4,7 @@
 #include "keel/math.h"
 #include "keel/static_array.h"
 #include "keel/vmath.h"
+#include "keel/vmath_fused.h"
 
 namespace {
 
@@ -1086,6 +1087,510 @@ void test_rows_compaction_and_broadcast_suite() {
     }
 }
 
+void test_variance_two_pass_suite() {
+    const f64 nanv = Limits<f64>::quiet_nan();
+    CHECK(keel::is_nan(vmath::variance_two_pass(nullptr, 0u, 0)));
+    CHECK(keel::is_nan(vmath::nan_variance_two_pass(nullptr, 0u, 0)));
+
+    const f64 single[1] = {42.5};
+    CHECK(vmath::variance_two_pass(single, 1u, 0) == 0.0);
+    CHECK(vmath::variance_two_pass(single, 1u, 1) == 0.0);
+
+    const f64 vals[5] = {2.0, 4.0, 4.0, 4.0, 5.0};
+    // mean = 3.8, ss = 3.24 + 0.04*3 + 1.44 = 4.8
+    CHECK(near_rel_abs(vmath::variance_two_pass(vals, 5u, 0), 4.8 / 4.0, 1e-12, 1e-12));
+    CHECK(near_rel_abs(vmath::variance_two_pass(vals, 5u, 1), 4.8 / 5.0, 1e-12, 1e-12));
+
+    const f64 all_nan[3] = {nanv, nanv, nanv};
+    CHECK(keel::is_nan(vmath::nan_variance_two_pass(all_nan, 3u, 0)));
+
+    const f64 one_valid[3] = {nanv, 7.0, nanv};
+    CHECK(vmath::nan_variance_two_pass(one_valid, 3u, 0) == 0.0);
+    CHECK(vmath::nan_variance_two_pass(one_valid, 3u, 1) == 0.0);
+
+    const f64 nan_vals[7] = {nanv, 2.0, 4.0, nanv, 4.0, 4.0, 5.0};
+    CHECK(near_rel_abs(vmath::nan_variance_two_pass(nan_vals, 7u, 0), 4.8 / 4.0, 1e-12, 1e-12));
+    CHECK(near_rel_abs(vmath::nan_variance_two_pass(nan_vals, 7u, 1), 4.8 / 5.0, 1e-12, 1e-12));
+}
+
+template <typename T>
+void test_cmp_real_type() {
+    constexpr usize kN = 67u;
+    Array<T> a(kN), b(kN);
+    Array<u8> out(kN);
+    for (usize i = 0u; i < kN; ++i) {
+        a[i] = as<T>(i) - as<T>(30);
+        b[i] = as<T>((i % 5u == 0u) ? (as<i32>(i) - 30) : (20 - as<i32>(i % 7u)));
+    }
+    a[11] = Limits<T>::quiet_nan();
+    a[65] = Limits<T>::quiet_nan();
+    b[65] = Limits<T>::quiet_nan();
+
+    const vmath::CmpOp ops[6] = {
+        vmath::CmpOp::Eq, vmath::CmpOp::Ne, vmath::CmpOp::Lt,
+        vmath::CmpOp::Gt, vmath::CmpOp::Le, vmath::CmpOp::Ge
+    };
+    for (vmath::CmpOp op : ops) {
+        vmath::cmp_vv<T>(op, a.data(), b.data(), out.data(), kN);
+        bool ok_vv = true;
+        for (usize i = 0u; i < kN; ++i) {
+            bool exp = false;
+            switch (op) {
+                case vmath::CmpOp::Eq: exp = (a[i] == b[i]); break;
+                case vmath::CmpOp::Ne: exp = (a[i] != b[i]); break;
+                case vmath::CmpOp::Lt: exp = (a[i] < b[i]); break;
+                case vmath::CmpOp::Gt: exp = (a[i] > b[i]); break;
+                case vmath::CmpOp::Le: exp = (a[i] <= b[i]); break;
+                case vmath::CmpOp::Ge: exp = (a[i] >= b[i]); break;
+            }
+            if (out[i] != (exp ? u8{1} : u8{0})) ok_vv = false;
+        }
+        CHECK(ok_vv);
+
+        const T s = as<T>(-5);
+        vmath::cmp_vs<T>(op, a.data(), s, out.data(), kN);
+        bool ok_vs = true;
+        for (usize i = 0u; i < kN; ++i) {
+            bool exp = false;
+            switch (op) {
+                case vmath::CmpOp::Eq: exp = (a[i] == s); break;
+                case vmath::CmpOp::Ne: exp = (a[i] != s); break;
+                case vmath::CmpOp::Lt: exp = (a[i] < s); break;
+                case vmath::CmpOp::Gt: exp = (a[i] > s); break;
+                case vmath::CmpOp::Le: exp = (a[i] <= s); break;
+                case vmath::CmpOp::Ge: exp = (a[i] >= s); break;
+            }
+            if (out[i] != (exp ? u8{1} : u8{0})) ok_vs = false;
+        }
+        CHECK(ok_vs);
+    }
+}
+
+void test_cmp_suite() {
+    CHECK(vmath::flip_cmp(vmath::CmpOp::Eq) == vmath::CmpOp::Eq);
+    CHECK(vmath::flip_cmp(vmath::CmpOp::Ne) == vmath::CmpOp::Ne);
+    CHECK(vmath::flip_cmp(vmath::CmpOp::Lt) == vmath::CmpOp::Gt);
+    CHECK(vmath::flip_cmp(vmath::CmpOp::Gt) == vmath::CmpOp::Lt);
+    CHECK(vmath::flip_cmp(vmath::CmpOp::Le) == vmath::CmpOp::Ge);
+    CHECK(vmath::flip_cmp(vmath::CmpOp::Ge) == vmath::CmpOp::Le);
+
+    test_cmp_real_type<f64>();
+    test_cmp_real_type<f32>();
+
+    // i32 & u8 vector/scalar + cmp_int_vs_f64 edge cases
+    constexpr usize kN = 71u;
+    Array<i32> ia(kN), ib(kN);
+    Array<u8> ua(kN), ub(kN), out(kN);
+    for (usize i = 0u; i < kN; ++i) {
+        ia[i] = as<i32>(i) - 35;
+        ib[i] = (i % 4u == 0u) ? ia[i] : (10 - as<i32>(i % 9u));
+        ua[i] = as<u8>(i * 3u);
+        ub[i] = (i % 3u == 0u) ? ua[i] : as<u8>(100u - (i % 50u));
+    }
+    ia[0] = Limits<i32>::kMin;
+    ia[1] = Limits<i32>::kMax;
+    ua[0] = u8{0};
+    ua[1] = u8{255};
+
+    const vmath::CmpOp ops[6] = {
+        vmath::CmpOp::Eq, vmath::CmpOp::Ne, vmath::CmpOp::Lt,
+        vmath::CmpOp::Gt, vmath::CmpOp::Le, vmath::CmpOp::Ge
+    };
+    const f64 f64_scalars[9] = {
+        Limits<f64>::quiet_nan(), -Limits<f64>::infinity(), Limits<f64>::infinity(),
+        -1.5, 0.0, 0.5, 10.0, 255.0, 255.5
+    };
+
+    for (vmath::CmpOp op : ops) {
+        vmath::cmp_vv<i32>(op, ia.data(), ib.data(), out.data(), kN);
+        bool i_vv_ok = true;
+        for (usize i = 0u; i < kN; ++i) {
+            const bool exp = (op == vmath::CmpOp::Eq) ? (ia[i] == ib[i]) :
+                             (op == vmath::CmpOp::Ne) ? (ia[i] != ib[i]) :
+                             (op == vmath::CmpOp::Lt) ? (ia[i] < ib[i]) :
+                             (op == vmath::CmpOp::Gt) ? (ia[i] > ib[i]) :
+                             (op == vmath::CmpOp::Le) ? (ia[i] <= ib[i]) : (ia[i] >= ib[i]);
+            if (out[i] != (exp ? u8{1} : u8{0})) i_vv_ok = false;
+        }
+        CHECK(i_vv_ok);
+
+        vmath::cmp_vv<u8>(op, ua.data(), ub.data(), out.data(), kN);
+        bool u_vv_ok = true;
+        for (usize i = 0u; i < kN; ++i) {
+            const bool exp = (op == vmath::CmpOp::Eq) ? (ua[i] == ub[i]) :
+                             (op == vmath::CmpOp::Ne) ? (ua[i] != ub[i]) :
+                             (op == vmath::CmpOp::Lt) ? (ua[i] < ub[i]) :
+                             (op == vmath::CmpOp::Gt) ? (ua[i] > ub[i]) :
+                             (op == vmath::CmpOp::Le) ? (ua[i] <= ub[i]) : (ua[i] >= ub[i]);
+            if (out[i] != (exp ? u8{1} : u8{0})) u_vv_ok = false;
+        }
+        CHECK(u_vv_ok);
+
+        for (f64 s : f64_scalars) {
+            vmath::cmp_int_vs_f64<i32>(op, ia.data(), s, out.data(), kN);
+            bool i_d_ok = true;
+            for (usize i = 0u; i < kN; ++i) {
+                const f64 v = as<f64>(ia[i]);
+                const bool exp = (op == vmath::CmpOp::Eq) ? (v == s) :
+                                 (op == vmath::CmpOp::Ne) ? (v != s) :
+                                 (op == vmath::CmpOp::Lt) ? (v < s) :
+                                 (op == vmath::CmpOp::Gt) ? (v > s) :
+                                 (op == vmath::CmpOp::Le) ? (v <= s) : (v >= s);
+                if (out[i] != (exp ? u8{1} : u8{0})) i_d_ok = false;
+            }
+            CHECK(i_d_ok);
+
+            vmath::cmp_int_vs_f64<u8>(op, ua.data(), s, out.data(), kN);
+            bool u_d_ok = true;
+            for (usize i = 0u; i < kN; ++i) {
+                const f64 v = as<f64>(ua[i]);
+                const bool exp = (op == vmath::CmpOp::Eq) ? (v == s) :
+                                 (op == vmath::CmpOp::Ne) ? (v != s) :
+                                 (op == vmath::CmpOp::Lt) ? (v < s) :
+                                 (op == vmath::CmpOp::Gt) ? (v > s) :
+                                 (op == vmath::CmpOp::Le) ? (v <= s) : (v >= s);
+                if (out[i] != (exp ? u8{1} : u8{0})) u_d_ok = false;
+            }
+            CHECK(u_d_ok);
+        }
+    }
+}
+
+void test_mixed_complex_suite() {
+    constexpr usize kN = 17u;
+    Array<c64> ca(kN), cb(kN), cout(kN);
+    Array<f64> da(kN);
+    Array<f32> sa(kN);
+    for (usize i = 0u; i < kN; ++i) {
+        ca[i] = c64(as<f64>(i) + 1.0, as<f64>(i % 4u) - 1.5);
+        cb[i] = c64(as<f64>(i) + 2.0, -(as<f64>(i % 4u) - 1.5));
+        da[i] = 2.0 + 0.5 * as<f64>(i);
+        sa[i] = 1.5f + 0.25f * as<f32>(i);
+    }
+
+    // Cancelling imaginary parts must report has_imag == false
+    CHECK(!vmath::mixed_complex_span(vmath::BinaryOp::Add,
+                                     ca.data(), vmath::MixedOperandTag::Complex, 1u,
+                                     cb.data(), vmath::MixedOperandTag::Complex, 1u,
+                                     cout.data(), kN));
+    CHECK(near_rel_abs(cout[5].real(), ca[5].real() + cb[5].real(), 1e-12, 1e-12));
+    CHECK(cout[5].imag() == 0.0);
+
+    // Mixed Complex * Single and Double / Complex (with scalar stride 0)
+    CHECK(vmath::mixed_complex_span(vmath::BinaryOp::Mul,
+                                    ca.data(), vmath::MixedOperandTag::Complex, 1u,
+                                    sa.data(), vmath::MixedOperandTag::Single, 1u,
+                                    cout.data(), kN));
+    for (usize i = 0u; i < kN; ++i) {
+        const c64 ref = ca[i] * c64(as<f64>(sa[i]), 0.0);
+        CHECK(near_rel_abs(cout[i].real(), ref.real(), 1e-12, 1e-12));
+        CHECK(near_rel_abs(cout[i].imag(), ref.imag(), 1e-12, 1e-12));
+    }
+
+    CHECK(vmath::mixed_complex_span(vmath::BinaryOp::Div,
+                                    da.data(), vmath::MixedOperandTag::Double, 0u,
+                                    ca.data(), vmath::MixedOperandTag::Complex, 1u,
+                                    cout.data(), kN));
+    for (usize i = 0u; i < kN; ++i) {
+        const c64 ref = c64(da[0], 0.0) / ca[i];
+        CHECK(near_rel_abs(cout[i].real(), ref.real(), 1e-12, 1e-12));
+        CHECK(near_rel_abs(cout[i].imag(), ref.imag(), 1e-12, 1e-12));
+    }
+
+    // Overflow-safe complex division fallback (1e200 scale)
+    const c64 big_a[2] = {c64(1e200, -2e200), c64(3e-200, 4e-200)};
+    const c64 big_b[2] = {c64(3e200, 4e200), c64(1e-200, -2e-200)};
+    c64 big_out[2]{};
+    CHECK(vmath::mixed_complex_span(vmath::BinaryOp::Div,
+                                    big_a, vmath::MixedOperandTag::Complex, 1u,
+                                    big_b, vmath::MixedOperandTag::Complex, 1u,
+                                    big_out, 2u));
+    CHECK(near_rel_abs(big_out[0].real(), (big_a[0] / big_b[0]).real(), 1e-12, 1e-12));
+    CHECK(near_rel_abs(big_out[0].imag(), (big_a[0] / big_b[0]).imag(), 1e-12, 1e-12));
+    CHECK(near_rel_abs(big_out[1].real(), (big_a[1] / big_b[1]).real(), 1e-12, 1e-12));
+    CHECK(near_rel_abs(big_out[1].imag(), (big_a[1] / big_b[1]).imag(), 1e-12, 1e-12));
+
+    // 2D broadcast mixed complex: (4x1) complex - (1x5) single -> (4x5) complex
+    const c64 col_c[4] = {c64(1.0, 2.0), c64(3.0, -1.0), c64(-2.0, 0.5), c64(4.0, 0.0)};
+    const f32 row_s[5] = {0.5f, 1.5f, -2.0f, 3.0f, 4.5f};
+    c64 bcast_out[20]{};
+    CHECK(vmath::broadcast_mixed_complex_2d(
+        vmath::BinaryOp::Sub,
+        col_c, vmath::MixedOperandTag::Complex, 4u, 1u,
+        row_s, vmath::MixedOperandTag::Single, 1u, 5u,
+        bcast_out, 4u, 5u));
+    for (usize c = 0u; c < 5u; ++c) {
+        for (usize r = 0u; r < 4u; ++r) {
+            const c64 ref = col_c[r] - c64(as<f64>(row_s[c]), 0.0);
+            CHECK(near_rel_abs(bcast_out[r + c * 4u].real(), ref.real(), 1e-12, 1e-12));
+            CHECK(near_rel_abs(bcast_out[r + c * 4u].imag(), ref.imag(), 1e-12, 1e-12));
+        }
+    }
+
+    // Large parallel broadcast_mixed_complex_2d & real_to_f32 (> kCheapThreshold/2)
+    constexpr usize kLarge = 140000u;
+    Array<c64> lc(kLarge), lout(kLarge);
+    Array<f64> ld(kLarge);
+    Array<f32> lf(kLarge);
+    for (usize i = 0u; i < kLarge; ++i) {
+        lc[i] = c64(as<f64>(i % 100u), 1.0);
+        ld[i] = 2.0;
+    }
+    CHECK(vmath::broadcast_mixed_complex_2d(
+        vmath::BinaryOp::Add,
+        lc.data(), vmath::MixedOperandTag::Complex, kLarge, 1u,
+        ld.data(), vmath::MixedOperandTag::Double, kLarge, 1u,
+        lout.data(), kLarge, 1u));
+    CHECK(lout[12345].real() == lc[12345].real() + 2.0 && lout[12345].imag() == 1.0);
+
+    vmath::real_to_f32(lc.data(), lf.data(), kLarge);
+    CHECK(lf[0] == 0.0f && lf[99] == 99.0f && lf[139999] == as<f32>(lc[139999].real()));
+}
+
+void test_vmath_fused_suite() {
+    const f64 nanv = Limits<f64>::quiet_nan();
+    constexpr usize kN = 19u;
+    StaticArray<f64, kN> x{}, y{}, out{};
+    for (usize i = 0u; i < kN; ++i) {
+        x[i] = -3.0 + 0.5 * as<f64>(i);
+        y[i] = 1.5 - 0.25 * as<f64>(i);
+    }
+    x[5] = nanv;
+
+    // Affine clamps (NaN differs between max-outer and min-outer)
+    vmath::fused_affine_clamp(x.data(), 2.0, 0.5, -1.0, 3.0, out.data(), kN);
+    // fmin(3.0, NaN) = 3.0, then fmax(-1.0, 3.0) = 3.0
+    CHECK(out[5] == 3.0);
+    CHECK(out[0] == -1.0);
+    CHECK(near_rel_abs(out[6], 0.5, 1e-12, 1e-12));
+
+    vmath::fused_affine_clamp_min_outer(x.data(), 2.0, 0.5, -1.0, 3.0, out.data(), kN);
+    CHECK(out[5] == -1.0); // fmin(3, fmax(-1, NaN)) = fmin(3, -1) = -1.0
+
+    vmath::fused_affine_clamp_shift_div(x.data(), 1.0, 2.0, -0.5, 1.5, out.data(), kN);
+    CHECK(out[5] == 1.5);
+    CHECK(near_rel_abs(out[6], -0.5, 1e-12, 1e-12));
+
+    vmath::fused_affine_clamp_min_outer_shift_div(x.data(), 1.0, 2.0, -0.5, 1.5, out.data(), kN);
+    CHECK(out[5] == -0.5);
+
+    // Affine (NaN-preserving), axpby, shift_scale, rev_shift_scale
+    vmath::fused_affine(x.data(), 2.0, -1.0, out.data(), kN);
+    CHECK(keel::is_nan(out[5]) && out[6] == -1.0);
+
+    vmath::fused_axpby(x.data(), 1.5, y.data(), -0.5, out.data(), kN);
+    CHECK(near_rel_abs(out[6], 1.5 * x[6] - 0.5 * y[6], 1e-12, 1e-12));
+
+    vmath::fused_shift_scale_mul(x.data(), 1.0, 3.0, out.data(), kN);
+    CHECK(near_rel_abs(out[6], (x[6] - 1.0) * 3.0, 1e-12, 1e-12));
+
+    vmath::fused_shift_scale_div(x.data(), 1.0, 4.0, out.data(), kN);
+    CHECK(near_rel_abs(out[6], (x[6] - 1.0) / 4.0, 1e-12, 1e-12));
+
+    vmath::fused_rev_shift_scale_mul(x.data(), 2.0, 3.0, out.data(), kN);
+    CHECK(near_rel_abs(out[6], (2.0 - x[6]) * 3.0, 1e-12, 1e-12));
+
+    // Abs & Sq & SqrtSumSq & SoftThreshold
+    vmath::fused_abs_affine(x.data(), 2.0, -3.0, out.data(), kN);
+    CHECK(out[6] == 3.0 && keel::is_nan(out[5]));
+    vmath::fused_abs_diff(x.data(), y.data(), out.data(), kN);
+    CHECK(near_rel_abs(out[6], keel::abs(x[6] - y[6]), 1e-12, 1e-12));
+    vmath::fused_abs_shift_div(x.data(), 1.0, -2.0, out.data(), kN);
+    CHECK(near_rel_abs(out[6], 0.5, 1e-12, 1e-12));
+
+    vmath::fused_sq_affine(x.data(), 2.0, 1.0, out.data(), kN);
+    CHECK(out[6] == 1.0 && keel::is_nan(out[5]));
+    vmath::fused_sq_diff(x.data(), y.data(), out.data(), kN);
+    CHECK(near_rel_abs(out[6], (x[6] - y[6]) * (x[6] - y[6]), 1e-12, 1e-12));
+    vmath::fused_sq_shift_div(x.data(), 1.0, 2.0, out.data(), kN);
+    CHECK(near_rel_abs(out[6], 0.25, 1e-12, 1e-12));
+
+    x[5] = 3.0;
+    y[5] = 4.0;
+    vmath::fused_sqrt_sum_sq(x.data(), y.data(), out.data(), kN);
+    CHECK(near_rel_abs(out[5], 5.0, 1e-12, 1e-12));
+
+    x[5] = nanv;
+    vmath::fused_soft_threshold(x.data(), 1.0, out.data(), kN);
+    CHECK(out[0] == -2.0 && out[6] == 0.0 && out[10] == 1.0 && keel::is_nan(out[5]));
+
+    // Large real affine (> kSimdInlineThreshold) to exercise Highway path
+    constexpr usize kBig = 270000u;
+    Array<f64> bx(kBig), bout(kBig);
+    for (usize i = 0u; i < kBig; ++i) bx[i] = as<f64>(i % 100u);
+    vmath::fused_affine(bx.data(), 2.0, 3.0, bout.data(), kBig);
+    CHECK(bout[0] == 3.0 && bout[269999] == as<f64>(269999u % 100u) * 2.0 + 3.0);
+
+    // Complex fused kernels
+    StaticArray<c64, 4> zx{c64(1.0, 2.0), c64(-1.5, 0.5), c64(0.0, 0.0), c64(3.0, -4.0)};
+    StaticArray<c64, 4> zy{c64(0.5, -1.0), c64(2.0, 1.0), c64(1.0, 0.0), c64(-1.0, 2.0)};
+    StaticArray<c64, 4> zout{};
+    StaticArray<f64, 4> rout{};
+
+    const c64 csc(2.0, -1.0);
+    const c64 coff(0.5, 0.25);
+    vmath::fused_affine_cx(zx.data(), csc, coff, zout.data(), 4u);
+    CHECK(near_rel_abs(zout[0].real(), (csc * zx[0] + coff).real(), 1e-12, 1e-12));
+    CHECK(near_rel_abs(zout[0].imag(), (csc * zx[0] + coff).imag(), 1e-12, 1e-12));
+
+    vmath::fused_axpby_cx(zx.data(), csc, zy.data(), coff, zout.data(), 4u);
+    CHECK(near_rel_abs(zout[1].real(), (csc * zx[1] + coff * zy[1]).real(), 1e-12, 1e-12));
+    CHECK(near_rel_abs(zout[1].imag(), (csc * zx[1] + coff * zy[1]).imag(), 1e-12, 1e-12));
+
+    vmath::fused_shift_scale_mul_cx(zx.data(), coff, csc, zout.data(), 4u);
+    CHECK(near_rel_abs(zout[0].real(), ((zx[0] - coff) * csc).real(), 1e-12, 1e-12));
+
+    vmath::fused_shift_scale_div_cx(zx.data(), coff, csc, zout.data(), 4u);
+    CHECK(near_rel_abs(zout[0].real(), ((zx[0] - coff) / csc).real(), 1e-12, 1e-12));
+
+    vmath::fused_sq_affine_cx(zx.data(), c64(-1.0, 0.0), coff, false, zout.data(), 4u);
+    const c64 neg_off = -zx[0] + coff;
+    CHECK(near_rel_abs(zout[0].real(), (neg_off * neg_off).real(), 1e-12, 1e-12));
+
+    vmath::fused_sq_diff_cx(zx.data(), zy.data(), zout.data(), 4u);
+    CHECK(near_rel_abs(zout[0].real(), ((zx[0] - zy[0]) * (zx[0] - zy[0])).real(), 1e-12, 1e-12));
+
+    vmath::fused_sq_diff_scalar_cx(zx.data(), coff, true, zout.data(), 4u);
+    CHECK(near_rel_abs(zout[0].real(), ((coff - zx[0]) * (coff - zx[0])).real(), 1e-12, 1e-12));
+
+    vmath::fused_sqrt_sum_sq_cx(zx.data(), zy.data(), zout.data(), 4u);
+    const c64 sssq_ref = keel::sqrt(zx[0] * zx[0] + zy[0] * zy[0]);
+    CHECK(near_rel_abs(zout[0].real(), sssq_ref.real(), 1e-12, 1e-12));
+    CHECK(near_rel_abs(zout[0].imag(), sssq_ref.imag(), 1e-12, 1e-12));
+
+    vmath::fused_sq_shift_div_cx(zx.data(), coff, csc, zout.data(), 4u);
+    const c64 ssd = (zx[0] - coff) / csc;
+    CHECK(near_rel_abs(zout[0].real(), (ssd * ssd).real(), 1e-12, 1e-12));
+
+    vmath::fused_sqrt_affine_cx(zx.data(), csc, coff, true, zout.data(), 4u);
+    CHECK(near_rel_abs(zout[0].real(), keel::sqrt(csc * zx[0] + coff).real(), 1e-12, 1e-12));
+
+    vmath::fused_sqrt_shift_div_cx(zx.data(), coff, csc, zout.data(), 4u);
+    CHECK(near_rel_abs(zout[0].real(), keel::sqrt((zx[0] - coff) / csc).real(), 1e-12, 1e-12));
+
+    vmath::fused_round_like_affine_cx(zx.data(), c64(1.0, 0.0), c64(0.25, -0.75), false,
+                                      vmath::UnaryOp::Trunc, zout.data(), 4u);
+    CHECK(zout[1].real() == -1.0 && zout[1].imag() == 0.0);
+
+    vmath::fused_round_like_shift_div_cx(zx.data(), c64(0.0, 0.0), c64(2.0, 0.0),
+                                         vmath::UnaryOp::Round, zout.data(), 4u);
+    CHECK(zout[0].real() == 1.0 && zout[0].imag() == 1.0);
+
+    vmath::fused_trans_affine_cx(zx.data(), csc, coff, true, vmath::UnaryOp::Exp, zout.data(), 4u);
+    const c64 exp_ref = keel::exp(csc * zx[0] + coff);
+    CHECK(near_rel_abs(zout[0].real(), exp_ref.real(), 1e-12, 1e-12));
+    CHECK(near_rel_abs(zout[0].imag(), exp_ref.imag(), 1e-12, 1e-12));
+
+    vmath::fused_trans_shift_div_cx(zx.data(), coff, csc, vmath::UnaryOp::Sin, zout.data(), 4u);
+    const c64 sin_ref = keel::sin((zx[0] - coff) / csc);
+    CHECK(near_rel_abs(zout[0].real(), sin_ref.real(), 1e-12, 1e-12));
+    CHECK(near_rel_abs(zout[0].imag(), sin_ref.imag(), 1e-12, 1e-12));
+
+    vmath::fused_abs_affine_cx(zx.data(), csc, coff, true, rout.data(), 4u);
+    CHECK(near_rel_abs(rout[0], keel::abs(csc * zx[0] + coff), 1e-12, 1e-12));
+    vmath::fused_abs_shift_div_cx(zx.data(), coff, csc, rout.data(), 4u);
+    CHECK(near_rel_abs(rout[0], keel::abs((zx[0] - coff) / csc), 1e-12, 1e-12));
+    vmath::fused_abs_diff_cx(zx.data(), zy.data(), rout.data(), 4u);
+    CHECK(near_rel_abs(rout[0], keel::abs(zx[0] - zy[0]), 1e-12, 1e-12));
+    vmath::fused_abs_diff_scalar_cx(zx.data(), coff, rout.data(), 4u);
+    CHECK(near_rel_abs(rout[0], keel::abs(zx[0] - coff), 1e-12, 1e-12));
+
+    vmath::fused_soft_threshold_cx(zx.data(), 1.0, zout.data(), 4u);
+    CHECK(zout[2].real() == 0.0 && zout[2].imag() == 0.0);
+    CHECK(near_rel_abs(zout[3].real(), 2.4, 1e-12, 1e-12));
+    CHECK(near_rel_abs(zout[3].imag(), -3.2, 1e-12, 1e-12));
+
+    // abs_sq + dot_conj + stage3 + u8/u16 casts
+    StaticArray<c64, 3> inf_z{c64(3.0, 4.0), c64(Limits<f64>::infinity(), nanv), c64(1.0, -2.0)};
+    StaticArray<f64, 3> sq_out{};
+    vmath::fused_abs_sq_cx(inf_z.data(), sq_out.data(), 3u);
+    CHECK(sq_out[0] == 25.0 && is_inf(sq_out[1]) && sq_out[1] > 0.0 && sq_out[2] == 5.0);
+
+    const f64 rx[3] = {2.0, -3.0, 4.0};
+    vmath::fused_abs_sq_real(rx, sq_out.data(), 3u);
+    CHECK(sq_out[0] == 4.0 && sq_out[1] == 9.0 && sq_out[2] == 16.0);
+
+    // 3x4 complex matrices (R = 3 exercises fast FixedTag<f64,2> path)
+    Array<c64> dc_a(12u), dc_b(12u);
+    for (usize i = 0u; i < 12u; ++i) {
+        dc_a[i] = c64(as<f64>(i + 1u), as<f64>(i % 3u) - 1.0);
+        dc_b[i] = c64(0.5 * as<f64>(i), 2.0 - as<f64>(i % 4u));
+    }
+    f64 d1_out[4]{};
+    f64 d2_out[3]{};
+    vmath::fused_real_dot_conj_dim1(dc_a.data(), dc_b.data(), d1_out, 3u, 4u);
+    vmath::fused_real_dot_conj_dim2(dc_a.data(), dc_b.data(), d2_out, 3u, 4u);
+    for (usize c = 0u; c < 4u; ++c) {
+        f64 ref = 0.0;
+        for (usize r = 0u; r < 3u; ++r) {
+            const c64 prod = keel::conj(dc_a[r + c * 3u]) * dc_b[r + c * 3u];
+            ref += prod.real();
+        }
+        CHECK(near_rel_abs(d1_out[c], ref, 1e-12, 1e-12));
+    }
+    for (usize r = 0u; r < 3u; ++r) {
+        f64 ref = 0.0;
+        for (usize c = 0u; c < 4u; ++c) {
+            const c64 prod = keel::conj(dc_a[r + c * 3u]) * dc_b[r + c * 3u];
+            ref += prod.real();
+        }
+        CHECK(near_rel_abs(d2_out[r], ref, 1e-12, 1e-12));
+    }
+
+    // Real dot + mul_sum + sq_mul_sum
+    const f64 ma[6] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0};
+    const f64 mb[6] = {2.0, 0.5, 1.0, -1.0, 2.0, 3.0};
+    f64 m1[2]{};
+    f64 m2[3]{};
+    vmath::fused_real_dot_dim1(ma, mb, m1, 3u, 2u);
+    CHECK(m1[0] == 6.0 && m1[1] == 24.0);
+    vmath::fused_mul_sum_dim1(ma, mb, m1, 3u, 2u);
+    CHECK(m1[0] == 6.0 && m1[1] == 24.0);
+    vmath::fused_mul_sum_dim2(ma, mb, m2, 3u, 2u);
+    CHECK(m2[0] == -2.0 && m2[1] == 11.0 && m2[2] == 21.0);
+    vmath::fused_sq_mul_sum_dim1(ma, mb, m1, 3u, 2u);
+    CHECK(m1[0] == 13.0 && m1[1] == 142.0);
+    vmath::fused_sq_mul_sum_dim2(ma, mb, m2, 3u, 2u);
+    CHECK(m2[0] == -14.0 && m2[1] == 52.0 && m2[2] == 117.0);
+
+    // fused_ratio_shift_clamp_scale & fused_blend_2d
+    const f64 rx_n[3] = {1.0, 10.0, nanv};
+    const f64 ry_n[3] = {2.0, 2.0, 1.0};
+    f64 rout3[3]{};
+    vmath::fused_ratio_shift_clamp_scale(rx_n, ry_n, 0.5, 0.0, 2.0, 3.0, false, rout3, 3u);
+    CHECK(near_rel_abs(rout3[0], 3.0, 1e-12, 1e-12));
+    CHECK(near_rel_abs(rout3[1], 6.0, 1e-12, 1e-12));
+    CHECK(near_rel_abs(rout3[2], 6.0, 1e-12, 1e-12));
+
+    const f64 bx_col[2] = {10.0, 20.0};
+    const f64 bw1 = 0.5;
+    const f64 by_row[3] = {1.0, 2.0, 3.0};
+    const f64 bw2 = 2.0;
+    const f64 bden = 2.0;
+    f64 bout2d[6]{};
+    vmath::fused_blend_2d(bx_col, 2u, 1u, &bw1, 1u, 1u,
+                          by_row, 1u, 3u, &bw2, 1u, 1u,
+                          &bden, 1u, 1u, -1.0, bout2d, 2u, 3u);
+    CHECK(bout2d[0] == 1.5 && bout2d[5] == 2.0);
+
+    // Narrowing casts u8 / u16
+    const f64 cast_in[5] = {-1.0, 0.4, 0.5, 255.6, nanv};
+    u8 u8_out[5]{};
+    vmath::fused_affine_to_u8(cast_in, 1.0, 0.0, u8_out, 5u);
+    CHECK(u8_out[0] == 0u && u8_out[1] == 0u && u8_out[2] == 1u && u8_out[3] == 255u && u8_out[4] == 0u);
+
+    vmath::fused_rev_shift_scale_to_u8(cast_in, 10.0, 1.0, u8_out, 5u);
+    CHECK(u8_out[0] == 11u && u8_out[2] == 10u && u8_out[3] == 0u && u8_out[4] == 0u);
+
+    const f64 u16_in[4] = {-5.0, 12.9, 70000.0, nanv};
+    u16 u16_out[4]{};
+    vmath::fused_affine_floor_to_u16(u16_in, 1.0, 0.0, u16_out, 4u);
+    CHECK(u16_out[0] == 0u && u16_out[1] == 12u && u16_out[2] == 65535u && u16_out[3] == 0u);
+
+    vmath::fused_clamp_floor_to_u16(u16_in, 1.0, 100.0, true, u16_out, 4u);
+    CHECK(u16_out[0] == 1u && u16_out[1] == 12u && u16_out[2] == 100u && u16_out[3] == 1u);
+}
+
 } // namespace
 
 int main() {
@@ -1107,6 +1612,10 @@ int main() {
     test_next_pow2_exp_suite<f32>();
     test_next_pow2_exp_suite<f64>();
     test_rows_compaction_and_broadcast_suite();
+    test_variance_two_pass_suite();
+    test_cmp_suite();
+    test_mixed_complex_suite();
+    test_vmath_fused_suite();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);

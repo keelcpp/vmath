@@ -62,6 +62,8 @@ endif()
 
 set(KEEL_VMATH_SOURCES
     src/vmath_order_stats.cpp
+    src/vmath_fused_scalar.cpp
+    src/vmath_fused_complex.cpp
 )
 if(KEEL_VMATH_WITH_HIGHWAY)
     list(APPEND KEEL_VMATH_SOURCES
@@ -73,10 +75,22 @@ if(KEEL_VMATH_WITH_HIGHWAY)
         src/vmath_binary_highway.cpp
         src/vmath_scan_highway.cpp
         src/vmath_convert_highway.cpp
+        src/vmath_cmp_highway.cpp
+        src/vmath_mixed_complex_highway.cpp
+        src/vmath_fused_abs_highway.cpp
+        src/vmath_fused_affine_clamp_highway.cpp
+        src/vmath_fused_affine_highway.cpp
+        src/vmath_fused_axpby_highway.cpp
+        src/vmath_fused_complex_dot_highway.cpp
+        src/vmath_fused_shift_scale_highway.cpp
+        src/vmath_fused_soft_threshold_highway.cpp
+        src/vmath_fused_sq_highway.cpp
+        src/vmath_fused_stage3_highway.cpp
     )
 else()
     list(APPEND KEEL_VMATH_SOURCES
         src/vmath_portable.cpp
+        src/vmath_fused_portable.cpp
     )
 endif()
 

@@ -10,13 +10,24 @@
 #include "keel/thread_pool.h"
 #endif
 
+#if defined(_MSC_VER)
+#define KEEL_VMATH_NOINLINE __declspec(noinline)
+#elif defined(__GNUC__) || defined(__clang__)
+#define KEEL_VMATH_NOINLINE __attribute__((noinline))
+#else
+#define KEEL_VMATH_NOINLINE
+#endif
+
 namespace keel::vmath::detail {
 
 inline constexpr usize kTranscendentalThreshold = 4 * 1024;
+inline constexpr usize kElementwiseThreshold = 16 * 1024;
 #if defined(__EMSCRIPTEN__)
 inline constexpr usize kCheapThreshold = 4 * 1024 * 1024;
+inline constexpr usize kSimdInlineThreshold = 0;
 #else
 inline constexpr usize kCheapThreshold = 256 * 1024;
+inline constexpr usize kSimdInlineThreshold = 256 * 1024;
 #endif
 inline constexpr u32 kCheapMaxWorkers = 6;
 

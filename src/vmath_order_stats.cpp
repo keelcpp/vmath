@@ -457,4 +457,24 @@ CoalescedBroadcast coalesce_broadcast_nd(ArrayRef<usize> dims_a,
     return cb;
 }
 
+f64 variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept {
+    if (n == 0u) return Limits<f64>::quiet_nan();
+    if (n == 1u) return 0.0;
+    const f64 mean_val = sum<f64>(p, n) / as<f64>(n);
+    const f64 ss = sum_sq_dev<f64>(p, n, mean_val);
+    const f64 denom = (norm_flag == 1) ? as<f64>(n) : as<f64>(n - 1u);
+    return ss / denom;
+}
+
+f64 nan_variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept {
+    if (n == 0u) return Limits<f64>::quiet_nan();
+    const NanSumCount<f64> sc = nan_sum_count<f64>(p, n);
+    if (sc.count == 0u) return Limits<f64>::quiet_nan();
+    if (sc.count == 1u) return 0.0;
+    const f64 mean_val = sc.sum / as<f64>(sc.count);
+    const f64 ss = nan_sum_sq_dev<f64>(p, n, mean_val);
+    const f64 denom = (norm_flag == 1) ? as<f64>(sc.count) : as<f64>(sc.count - 1u);
+    return ss / denom;
+}
+
 } // namespace keel::vmath

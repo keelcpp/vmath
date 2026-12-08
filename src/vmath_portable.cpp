@@ -1,3 +1,4 @@
+#include "keel/algo.h"
 #include "keel/bits.h"
 #include "keel/vmath.h"
 #include "vmath_internal.h"
@@ -1923,5 +1924,207 @@ template <> void next_pow2_exp<u8>(const u8* in, u8* out, usize n) noexcept { ne
 template <> void next_pow2_exp<u16>(const u16* in, u16* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
 template <> void next_pow2_exp<u32>(const u32* in, u32* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
 template <> void next_pow2_exp<u64>(const u64* in, u64* out, usize n) noexcept { next_pow2_exp_int_portable(in, out, n); }
+
+// ── 12. Relational Comparisons & Mixed Real-Complex Binary (Portable) ────────
+
+namespace {
+
+template <typename T>
+[[nodiscard]] inline u8 eval_cmp_scalar(CmpOp op, T a, T b) noexcept {
+    switch (op) {
+        case CmpOp::Eq: return (a == b) ? u8{1} : u8{0};
+        case CmpOp::Ne: return (a != b) ? u8{1} : u8{0};
+        case CmpOp::Lt: return (a < b) ? u8{1} : u8{0};
+        case CmpOp::Gt: return (a > b) ? u8{1} : u8{0};
+        case CmpOp::Le: return (a <= b) ? u8{1} : u8{0};
+        case CmpOp::Ge: return (a >= b) ? u8{1} : u8{0};
+    }
+    return u8{0};
+}
+
+inline c64 read_complex_elem_portable(const void* p, MixedOperandTag t, usize idx) noexcept {
+    switch (t) {
+        case MixedOperandTag::Complex: return static_cast<const c64*>(p)[idx];
+        case MixedOperandTag::Double:  return c64(static_cast<const f64*>(p)[idx], 0.0);
+        case MixedOperandTag::Single:  return c64(as<f64>(static_cast<const f32*>(p)[idx]), 0.0);
+    }
+    return c64(0.0, 0.0);
+}
+
+inline const void* advance_complex_ptr_portable(const void* p, MixedOperandTag t, usize off) noexcept {
+    switch (t) {
+        case MixedOperandTag::Complex: return static_cast<const c64*>(p) + off;
+        case MixedOperandTag::Double:  return static_cast<const f64*>(p) + off;
+        case MixedOperandTag::Single:  return static_cast<const f32*>(p) + off;
+    }
+    return p;
+}
+
+inline c64 eval_complex_binop_portable(BinaryOp op, c64 x, c64 y) noexcept {
+    switch (op) {
+        case BinaryOp::Add: return x + y;
+        case BinaryOp::Sub: return x - y;
+        case BinaryOp::Mul: return x * y;
+        case BinaryOp::Div: return x / y;
+    }
+    return c64(0.0, 0.0);
+}
+
+} // namespace
+
+template <typename T>
+    requires(IsSame<T, f64> || IsSame<T, f32> || IsSame<T, i32> || IsSame<T, u8>)
+void cmp_vv(CmpOp op, const T* a, const T* b, u8* out, usize n) noexcept {
+    for (usize i = 0u; i < n; ++i) {
+        out[i] = eval_cmp_scalar(op, a[i], b[i]);
+    }
+}
+
+template <typename T>
+    requires(IsSame<T, f64> || IsSame<T, f32> || IsSame<T, i32> || IsSame<T, u8>)
+void cmp_vs(CmpOp op, const T* a, T s, u8* out, usize n) noexcept {
+    for (usize i = 0u; i < n; ++i) {
+        out[i] = eval_cmp_scalar(op, a[i], s);
+    }
+}
+
+template <typename T>
+    requires(IsSame<T, u8> || IsSame<T, i32>)
+void cmp_int_vs_f64(CmpOp op, const T* a, f64 s, u8* out, usize n) noexcept {
+    if (n == 0u) return;
+    if (keel::is_nan(s)) {
+        keel::fill_n(out, n, (op == CmpOp::Ne) ? u8{1} : u8{0});
+        return;
+    }
+    constexpr f64 kMinD = as<f64>(Limits<T>::kMin);
+    constexpr f64 kMaxD = as<f64>(Limits<T>::kMax);
+
+    switch (op) {
+        case CmpOp::Eq:
+        case CmpOp::Ne:
+            if (s < kMinD || s > kMaxD || keel::floor(s) != s) {
+                keel::fill_n(out, n, (op == CmpOp::Ne) ? u8{1} : u8{0});
+                return;
+            }
+            cmp_vs<T>(op, a, as<T>(s), out, n);
+            return;
+        case CmpOp::Lt:
+        case CmpOp::Ge: {
+            const bool is_lt = (op == CmpOp::Lt);
+            if (s <= kMinD) {
+                keel::fill_n(out, n, is_lt ? u8{0} : u8{1});
+                return;
+            }
+            if (s > kMaxD) {
+                keel::fill_n(out, n, is_lt ? u8{1} : u8{0});
+                return;
+            }
+            const T thresh = as<T>(keel::ceil(s) - 1.0);
+            cmp_vs<T>(is_lt ? CmpOp::Le : CmpOp::Gt, a, thresh, out, n);
+            return;
+        }
+        case CmpOp::Le:
+        case CmpOp::Gt: {
+            const bool is_le = (op == CmpOp::Le);
+            if (s < kMinD) {
+                keel::fill_n(out, n, is_le ? u8{0} : u8{1});
+                return;
+            }
+            if (s >= kMaxD) {
+                keel::fill_n(out, n, is_le ? u8{1} : u8{0});
+                return;
+            }
+            const T thresh = as<T>(keel::floor(s));
+            cmp_vs<T>(is_le ? CmpOp::Le : CmpOp::Gt, a, thresh, out, n);
+            return;
+        }
+    }
+}
+
+template void cmp_vv<f64>(CmpOp, const f64*, const f64*, u8*, usize) noexcept;
+template void cmp_vv<f32>(CmpOp, const f32*, const f32*, u8*, usize) noexcept;
+template void cmp_vv<i32>(CmpOp, const i32*, const i32*, u8*, usize) noexcept;
+template void cmp_vv<u8>(CmpOp, const u8*, const u8*, u8*, usize) noexcept;
+
+template void cmp_vs<f64>(CmpOp, const f64*, f64, u8*, usize) noexcept;
+template void cmp_vs<f32>(CmpOp, const f32*, f32, u8*, usize) noexcept;
+template void cmp_vs<i32>(CmpOp, const i32*, i32, u8*, usize) noexcept;
+template void cmp_vs<u8>(CmpOp, const u8*, u8, u8*, usize) noexcept;
+
+template void cmp_int_vs_f64<u8>(CmpOp, const u8*, f64, u8*, usize) noexcept;
+template void cmp_int_vs_f64<i32>(CmpOp, const i32*, f64, u8*, usize) noexcept;
+
+bool mixed_complex_span(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, usize stride_a,
+    const void* b, MixedOperandTag tb, usize stride_b,
+    c64* out, usize n) noexcept {
+    bool has_imag = false;
+    for (usize i = 0u; i < n; ++i) {
+        const c64 va = read_complex_elem_portable(a, ta, stride_a == 0u ? 0u : i);
+        const c64 vb = read_complex_elem_portable(b, tb, stride_b == 0u ? 0u : i);
+        const c64 v  = eval_complex_binop_portable(op, va, vb);
+        if (v.imag() != 0.0) has_imag = true;
+        out[i] = v;
+    }
+    return has_imag;
+}
+
+bool broadcast_mixed_complex_2d(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, usize ar, usize ac,
+    const void* b, MixedOperandTag tb, usize br, usize bc,
+    c64* out, usize out_r, usize out_c) noexcept {
+    const usize total = out_r * out_c;
+    if (total == 0u) return false;
+    const bool a_scalar = (ar == 1u && ac == 1u);
+    const bool b_scalar = (br == 1u && bc == 1u);
+    constexpr usize kParThreshold = detail::kCheapThreshold / 2u;
+    if ((ar == out_r && ac == out_c && br == out_r && bc == out_c) || a_scalar || b_scalar) {
+        Atomic<u8> any_imag{0u};
+        detail::parallel_run(total, kParThreshold,
+            [&](usize s, usize e) noexcept {
+                const void* a_sub = a_scalar ? a : advance_complex_ptr_portable(a, ta, s);
+                const void* b_sub = b_scalar ? b : advance_complex_ptr_portable(b, tb, s);
+                const bool chunk_imag = mixed_complex_span(
+                    op, a_sub, ta, a_scalar ? 0u : 1u, b_sub, tb, b_scalar ? 0u : 1u, out + s, e - s);
+                if (chunk_imag && any_imag.load(MemoryOrder::Relaxed) == u8{0}) {
+                    any_imag.store(u8{1}, MemoryOrder::Relaxed);
+                }
+            },
+            detail::kCheapMaxWorkers);
+        return any_imag.load(MemoryOrder::Relaxed) != u8{0};
+    }
+    Atomic<u8> any_imag{0u};
+    const usize thresh = (total >= kParThreshold && out_c >= 4u) ? usize{2} : (out_c + 1u);
+    detail::parallel_run(out_c, thresh,
+        [&](usize c0, usize c1) noexcept {
+            bool local_imag = false;
+            for (usize c = c0; c < c1; ++c) {
+                const usize a_col_off = (ac == 1u) ? 0u : (c * ar);
+                const usize b_col_off = (bc == 1u) ? 0u : (c * br);
+                const void* a_col = advance_complex_ptr_portable(a, ta, a_col_off);
+                const void* b_col = advance_complex_ptr_portable(b, tb, b_col_off);
+                if (mixed_complex_span(op, a_col, ta, (ar == 1u && out_r > 1u) ? 0u : 1u,
+                                       b_col, tb, (br == 1u && out_r > 1u) ? 0u : 1u,
+                                       out + c * out_r, out_r)) {
+                    local_imag = true;
+                }
+            }
+            if (local_imag && any_imag.load(MemoryOrder::Relaxed) == u8{0}) {
+                any_imag.store(u8{1}, MemoryOrder::Relaxed);
+            }
+        },
+        detail::kCheapMaxWorkers);
+    return any_imag.load(MemoryOrder::Relaxed) != u8{0};
+}
+
+void real_to_f32(const c64* x, f32* out, usize n) noexcept {
+    detail::parallel_run(n, detail::kCheapThreshold / 2u,
+        [=](usize s, usize e) noexcept {
+            for (usize i = s; i < e; ++i) out[i] = as<f32>(x[i].real());
+        },
+        detail::kCheapMaxWorkers);
+}
 
 } // namespace keel::vmath
