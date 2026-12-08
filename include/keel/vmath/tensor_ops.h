@@ -284,6 +284,10 @@ void sortrows_perm_c64(const c64* data, usize rows, usize cols, ArrayRef<i32> si
 void topkrows_perm_f64(const f64* data, usize rows, usize cols, usize k,
                        ArrayRef<usize> key_cols_0based, ArrayRef<u8> descend_flags,
                        usize* perm_out, Allocator* scratch_alloc = nullptr) noexcept;
+void topkrows_perm_c64(const c64* data, usize rows, usize cols, usize k,
+                       ArrayRef<usize> key_cols_0based, ArrayRef<u8> descend_flags,
+                       bool compare_real_first, usize* perm_out,
+                       Allocator* scratch_alloc = nullptr) noexcept;
 
 template <typename T>
 [[nodiscard]] usize count_nonzero(const T* data, usize n) noexcept;

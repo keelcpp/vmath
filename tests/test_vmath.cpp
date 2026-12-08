@@ -1910,6 +1910,16 @@ void test_tensor_ops_suite() {
         vmath::topkrows_perm_f64(tk_mat, 4u, 2u, 2u, ArrayRef<usize>(tk_cols, 2u), ArrayRef<u8>(tk_desc, 2u), tk_perm);
         CHECK(tk_perm[0] == 1u && tk_perm[1] == 3u);
 
+        // topkrows_perm_c64 ("real" and "abs")
+        const c64 tk_cmat[4] = {
+            c64(-5.0, 0.0), c64(1.0, 3.0), c64(1.0, 4.0), c64(nanv, 0.0)
+        };
+        usize tk_cperm[3]{};
+        vmath::topkrows_perm_c64(tk_cmat, 4u, 1u, 3u, ArrayRef<usize>(), ArrayRef<u8>(), true, tk_cperm);
+        CHECK(tk_cperm[0] == 2u && tk_cperm[1] == 1u && tk_cperm[2] == 0u);
+        vmath::topkrows_perm_c64(tk_cmat, 4u, 1u, 3u, ArrayRef<usize>(), ArrayRef<u8>(), false, tk_cperm);
+        CHECK(tk_cperm[0] == 0u && tk_cperm[1] == 2u && tk_cperm[2] == 1u);
+
         // count_nonzero + write_nonzero_1based
         CHECK(vmath::count_nonzero(s_in, 6u) == 6u);
         const f64 nz_f[5] = {0.0, -0.0, 3.0, nanv, 0.0};

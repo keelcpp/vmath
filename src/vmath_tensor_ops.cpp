@@ -1894,6 +1894,82 @@ void topkrows_perm_f64(const f64* data, usize rows, usize cols, usize k,
     keel::copy_n(idx.data(), kk, perm_out);
 }
 
+void topkrows_perm_c64(const c64* data, usize rows, usize cols, usize k,
+                       ArrayRef<usize> key_cols_0based, ArrayRef<u8> descend_flags,
+                       bool compare_real_first, usize* perm_out,
+                       Allocator* scratch_alloc) noexcept {
+    const usize kk = keel::min(k, rows);
+    if (kk == 0u || perm_out == nullptr) return;
+    if (data == nullptr || cols == 0u) {
+        for (usize i = 0u; i < kk; ++i) perm_out[i] = i;
+        return;
+    }
+
+    ArenaTemp scratch = keel::get_scratch(scratch_alloc);
+    const usize* keys_ptr = key_cols_0based.data();
+    usize n_keys = key_cols_0based.size();
+
+    if (key_cols_0based.empty()) {
+        MutArrayRef<usize> def_keys = scratch.alloc_slice<usize>(cols);
+        for (usize c = 0u; c < cols; ++c) def_keys[c] = c;
+        keys_ptr = def_keys.data();
+        n_keys = cols;
+    }
+
+    MutArrayRef<u8> desc_buf = scratch.alloc_slice<u8>(n_keys);
+    if (descend_flags.empty()) {
+        for (usize j = 0u; j < n_keys; ++j) desc_buf[j] = u8{1};
+    } else if (descend_flags.size() == 1u) {
+        const u8 d = descend_flags[0] != 0u ? u8{1} : u8{0};
+        for (usize j = 0u; j < n_keys; ++j) desc_buf[j] = d;
+    } else {
+        for (usize j = 0u; j < n_keys; ++j) {
+            desc_buf[j] = (j < descend_flags.size()) ? (descend_flags[j] != 0u ? u8{1} : u8{0}) : u8{1};
+        }
+    }
+    const u8* desc_ptr = desc_buf.data();
+
+    MutArrayRef<usize> idx = scratch.alloc_slice<usize>(rows);
+    for (usize i = 0u; i < rows; ++i) idx[i] = i;
+
+    keel::stable_sort(idx.data(), rows,
+        [data, rows, cols, keys_ptr, desc_ptr, n_keys, compare_real_first](usize a, usize b) noexcept {
+            for (usize j = 0u; j < n_keys; ++j) {
+                const usize c = keys_ptr[j];
+                if (c >= cols) continue;
+                const c64 za = data[c * rows + a];
+                const c64 zb = data[c * rows + b];
+                const bool a_nan = is_nan_c64(za);
+                const bool b_nan = is_nan_c64(zb);
+                if (a_nan && b_nan) continue;
+                if (a_nan) return false;
+                if (b_nan) return true;
+                f64 ka1 = 0.0;
+                f64 ka2 = 0.0;
+                f64 kb1 = 0.0;
+                f64 kb2 = 0.0;
+                if (compare_real_first) {
+                    ka1 = za.re;
+                    ka2 = za.im;
+                    kb1 = zb.re;
+                    kb2 = zb.im;
+                } else {
+                    ka1 = keel::abs(za);
+                    ka2 = keel::atan2(za.im, za.re);
+                    kb1 = keel::abs(zb);
+                    kb2 = keel::atan2(zb.im, zb.re);
+                }
+                const bool desc = (desc_ptr[j] != 0u);
+                if (ka1 != kb1) return desc ? (ka1 > kb1) : (ka1 < kb1);
+                if (ka2 != kb2) return desc ? (ka2 > kb2) : (ka2 < kb2);
+            }
+            return false;
+        },
+        scratch.allocator());
+
+    keel::copy_n(idx.data(), kk, perm_out);
+}
+
 template <typename T>
 usize count_nonzero(const T* data, usize n) noexcept {
     if (n == 0u || data == nullptr) return 0u;
