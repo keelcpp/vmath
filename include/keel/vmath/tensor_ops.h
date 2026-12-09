@@ -158,6 +158,73 @@ void reduce_sum_mean_bno_f32_to_f64(const f32* src, usize b_inner, usize n_slice
 void reduce_sum_mean_bno_u8_to_f64(const u8* src, usize b_inner, usize n_slice, usize o_outer,
                                    bool is_mean, f64* dst, u32 max_workers = 6u) noexcept;
 
+// Generic parallel strip-mined B x N x O accumulator reduction (covers sum/prod/mean/omitnan).
+template <typename SrcT, typename OutT, typename InitFn, typename AccumFn, typename FinalFn>
+inline void reduce_bno_op(const SrcT* src, usize b_inner, usize n_slice, usize o_outer,
+                          OutT* dst, usize par_thresh,
+                          InitFn init_fn, AccumFn accum_fn, FinalFn final_fn,
+                          u32 max_workers = 6u) noexcept {
+    if (b_inner == 0u || o_outer == 0u || dst == nullptr) return;
+    using AccT = RemoveCvRef<decltype(init_fn())>;
+    if (n_slice == 0u || src == nullptr) {
+        const usize n_out = b_inner * o_outer;
+        for (usize idx = 0u; idx < n_out; ++idx) {
+            dst[idx] = final_fn(init_fn());
+        }
+        return;
+    }
+
+    const usize total = b_inner * n_slice * o_outer;
+    if (b_inner == 1u) {
+        const usize thresh = (total >= par_thresh && o_outer >= 2u && max_workers != 1u)
+                                 ? usize{2}
+                                 : (o_outer + usize{1});
+        keel::parallel_for(o_outer, thresh,
+            [=](usize o0, usize o1) noexcept {
+                for (usize o = o0; o < o1; ++o) {
+                    const usize base_off = o * n_slice;
+                    AccT acc = init_fn();
+                    for (usize k = 0u; k < n_slice; ++k) {
+                        acc = accum_fn(acc, src[base_off + k]);
+                    }
+                    dst[o] = final_fn(acc);
+                }
+            },
+            max_workers);
+        return;
+    }
+
+    constexpr usize kStrip = 128u;
+    const usize n_strips = (b_inner + kStrip - 1u) / kStrip;
+    const usize n_tasks = o_outer * n_strips;
+    const usize thresh = (total >= par_thresh && n_tasks >= 2u && max_workers != 1u)
+                             ? usize{2}
+                             : (n_tasks + usize{1});
+    keel::parallel_for(n_tasks, thresh,
+        [=](usize t0, usize t1) noexcept {
+            AccT acc_buf[kStrip];
+            for (usize t = t0; t < t1; ++t) {
+                const usize o = t / n_strips;
+                const usize s = t % n_strips;
+                const usize b0 = s * kStrip;
+                const usize len = keel::min(kStrip, b_inner - b0);
+                for (usize i = 0u; i < len; ++i) acc_buf[i] = init_fn();
+                const usize base_off = o * n_slice * b_inner + b0;
+                for (usize k = 0u; k < n_slice; ++k) {
+                    const usize row_off = base_off + k * b_inner;
+                    for (usize i = 0u; i < len; ++i) {
+                        acc_buf[i] = accum_fn(acc_buf[i], src[row_off + i]);
+                    }
+                }
+                const usize out_off = o * b_inner + b0;
+                for (usize i = 0u; i < len; ++i) {
+                    dst[out_off + i] = final_fn(acc_buf[i]);
+                }
+            }
+        },
+        max_workers);
+}
+
 // ============================================================================
 // 3. Min / Max Reductions with 1-Based Indices
 // ============================================================================
@@ -193,8 +260,12 @@ extern template void reduce_minmax_bno<u16>(const u16*, usize, usize, usize, boo
 extern template void reduce_minmax_bno<u32>(const u32*, usize, usize, usize, bool, bool, u32*, f64*, u32) noexcept;
 extern template void reduce_minmax_bno<u64>(const u64*, usize, usize, usize, bool, bool, u64*, f64*, u32) noexcept;
 
+void reduce_minmax_complex_1d(const c32* src, usize n, bool is_max, bool omit_nan,
+                              c32& out_val, f64& out_idx_1based) noexcept;
 void reduce_minmax_complex_1d(const c64* src, usize n, bool is_max, bool omit_nan,
                               c64& out_val, f64& out_idx_1based) noexcept;
+void reduce_minmax_complex_bno(const c32* src, usize b_inner, usize n_slice, usize o_outer,
+                               bool is_max, bool omit_nan, c32* dst_val, f64* dst_idx_1based) noexcept;
 void reduce_minmax_complex_bno(const c64* src, usize b_inner, usize n_slice, usize o_outer,
                                bool is_max, bool omit_nan, c64* dst_val, f64* dst_idx_1based) noexcept;
 
@@ -206,6 +277,8 @@ void reduce_any_all_bno_f64(const f64* src, usize b_inner, usize n_slice, usize 
                             bool is_any, u8* dst) noexcept;
 void reduce_any_all_bno_u8(const u8* src, usize b_inner, usize n_slice, usize o_outer,
                            bool is_any, u8* dst) noexcept;
+void reduce_any_all_bno_c32(const c32* src, usize b_inner, usize n_slice, usize o_outer,
+                            bool is_any, u8* dst) noexcept;
 void reduce_any_all_bno_c64(const c64* src, usize b_inner, usize n_slice, usize o_outer,
                             bool is_any, u8* dst) noexcept;
 
@@ -217,6 +290,8 @@ enum class CumScanOp : u8 { Sum = 0, Prod = 1, Min = 2, Max = 3 };
 
 void cumscan_bno_f64(CumScanOp op, const f64* src, usize b_inner, usize n_slice, usize o_outer,
                      bool reverse, bool omit_nan, f64* dst) noexcept;
+void cumscan_bno_c32(CumScanOp op, const c32* src, usize b_inner, usize n_slice, usize o_outer,
+                     bool reverse, bool omit_nan, c32* dst) noexcept;
 void cumscan_bno_c64(CumScanOp op, const c64* src, usize b_inner, usize n_slice, usize o_outer,
                      bool reverse, bool omit_nan, c64* dst) noexcept;
 
@@ -234,6 +309,7 @@ extern template void cumscan_bno_int_sat<u32>(CumScanOp, const u32*, usize, usiz
 extern template void cumscan_bno_int_sat<u64>(CumScanOp, const u64*, usize, usize, usize, bool, u64*) noexcept;
 
 void diff_once_bno_f64(const f64* src, usize b_inner, usize n_slice, usize o_outer, f64* dst) noexcept;
+void diff_once_bno_c32(const c32* src, usize b_inner, usize n_slice, usize o_outer, c32* dst) noexcept;
 void diff_once_bno_c64(const c64* src, usize b_inner, usize n_slice, usize o_outer, c64* dst) noexcept;
 
 template <typename IntT>
@@ -273,17 +349,26 @@ void sort_with_indices_bno_f64(const f64* src, usize b_inner, usize n_slice, usi
                                bool descend, SortNanPlacement nan_place,
                                f64* dst_val, f64* dst_idx_1based, u32 max_workers = 6u) noexcept;
 
+void sort_complex_bno(const c32* src, usize b_inner, usize n_slice, usize o_outer,
+                      bool descend, SortNanPlacement nan_place,
+                      c32* dst_val, f64* dst_idx_1based) noexcept;
 void sort_complex_bno(const c64* src, usize b_inner, usize n_slice, usize o_outer,
                       bool descend, SortNanPlacement nan_place,
                       c64* dst_val, f64* dst_idx_1based) noexcept;
 
 void sortrows_perm_f64(const f64* data, usize rows, usize cols, ArrayRef<i32> signed_cols_1based,
                        usize* perm_out, Allocator* scratch_alloc = nullptr) noexcept;
+void sortrows_perm_c32(const c32* data, usize rows, usize cols, ArrayRef<i32> signed_cols_1based,
+                       usize* perm_out) noexcept;
 void sortrows_perm_c64(const c64* data, usize rows, usize cols, ArrayRef<i32> signed_cols_1based,
                        usize* perm_out) noexcept;
 void topkrows_perm_f64(const f64* data, usize rows, usize cols, usize k,
                        ArrayRef<usize> key_cols_0based, ArrayRef<u8> descend_flags,
                        usize* perm_out, Allocator* scratch_alloc = nullptr) noexcept;
+void topkrows_perm_c32(const c32* data, usize rows, usize cols, usize k,
+                       ArrayRef<usize> key_cols_0based, ArrayRef<u8> descend_flags,
+                       bool compare_real_first, usize* perm_out,
+                       Allocator* scratch_alloc = nullptr) noexcept;
 void topkrows_perm_c64(const c64* data, usize rows, usize cols, usize k,
                        ArrayRef<usize> key_cols_0based, ArrayRef<u8> descend_flags,
                        bool compare_real_first, usize* perm_out,
@@ -294,6 +379,7 @@ template <typename T>
 
 extern template usize count_nonzero<f64>(const f64*, usize) noexcept;
 extern template usize count_nonzero<f32>(const f32*, usize) noexcept;
+extern template usize count_nonzero<c32>(const c32*, usize) noexcept;
 extern template usize count_nonzero<c64>(const c64*, usize) noexcept;
 extern template usize count_nonzero<i8>(const i8*, usize) noexcept;
 extern template usize count_nonzero<i16>(const i16*, usize) noexcept;

@@ -784,8 +784,10 @@ inline void abs(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void sign(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void sign(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void sign(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     sign<S>(s.in, s.out, s.n);
@@ -1779,6 +1781,8 @@ extern template void abs<c64>(const c64*, f64*, usize) noexcept;
 
 extern template void sign<f32>(const f32*, f32*, usize) noexcept;
 extern template void sign<f64>(const f64*, f64*, usize) noexcept;
+extern template void sign<c32>(const c32*, c32*, usize) noexcept;
+extern template void sign<c64>(const c64*, c64*, usize) noexcept;
 extern template void ceil<f32>(const f32*, f32*, usize) noexcept;
 extern template void ceil<f64>(const f64*, f64*, usize) noexcept;
 extern template void floor<f32>(const f32*, f32*, usize) noexcept;
@@ -2075,6 +2079,19 @@ void pack_complex_real(const T* re, Complex<T>* out, usize n) noexcept;
 template <RealScalar T>
 void unpack_complex(const Complex<T>* in, T* out_re, T* out_im, usize n) noexcept;
 
+template <RealScalar T>
+void pack_complex_strided(
+    const T* re, usize re_stride,
+    const T* im, usize im_stride,
+    Complex<T>* out, usize n) noexcept;
+
+extern template void pack_complex_strided<f32>(const f32*, usize, const f32*, usize, c32*, usize) noexcept;
+extern template void pack_complex_strided<f64>(const f64*, usize, const f64*, usize, c64*, usize) noexcept;
+
+void widen_f32_to_c64(const f32* re, c64* out, usize n) noexcept;
+void widen_c32_to_c64(const c32* in, c64* out, usize n) noexcept;
+void narrow_c64_to_c32(const c64* in, c32* out, usize n) noexcept;
+
 void u8_to_unit_f64(const u8* in, f64* out, usize n) noexcept;
 void u16_to_unit_f64(const u16* in, f64* out, usize n) noexcept;
 void i16_to_unit_f64(const i16* in, f64* out, usize n) noexcept;
@@ -2192,9 +2209,12 @@ inline void sat_abs(const IntT* in, IntT* out, usize n) noexcept {
 
 template <VmathScalar T>
 inline void scale(const T* in, RealOf<T> factor, T* out, usize n) noexcept {
-    for (usize i = 0u; i < n; ++i) {
-        out[i] = in[i] * factor;
-    }
+    if (n == 0u || in == nullptr || out == nullptr) return;
+    keel::parallel_for(n, usize{262144},
+        [=](usize s, usize e) noexcept {
+            for (usize i = s; i < e; ++i) out[i] = in[i] * factor;
+        },
+        u32{6});
 }
 
 template <RealScalar T>
@@ -2354,6 +2374,180 @@ inline void unary_map(const Tin* src, Tout* dst, usize n, Op op,
         max_workers);
 }
 
+template <typename Ta, typename Tb, typename Tout, typename SpanOp>
+inline void broadcast_spans_nd(const Ta* pa, ArrayRef<usize> dims_a,
+                               const Tb* pb, ArrayRef<usize> dims_b,
+                               Tout* dst, ArrayRef<usize> out_dims, SpanOp span_op,
+                               usize par_threshold = 262144u, u32 max_workers = 6u) {
+    usize total = 1u;
+    for (usize i = 0u; i < out_dims.size(); ++i) total *= out_dims[i];
+    if (out_dims.empty() || total == 0u) return;
+
+    const CoalescedBroadcast cb = coalesce_broadcast_nd(dims_a, dims_b, out_dims);
+    if (cb.ndim == 0) {
+        span_op(pa, usize{0}, pb, usize{0}, dst, usize{1});
+        return;
+    }
+
+    const usize n0 = cb.dim[0];
+    const usize sa0 = cb.stride_a[0];
+    const usize sb0 = cb.stride_b[0];
+
+    if (cb.ndim == 1) {
+        keel::parallel_for(n0, par_threshold,
+            [=](usize s, usize e) {
+                span_op(pa + s * sa0, sa0, pb + s * sb0, sb0, dst + s, e - s);
+            },
+            max_workers);
+        return;
+    }
+
+    if (cb.ndim == 2) {
+        const usize n1 = cb.dim[1];
+        const usize sa1 = cb.stride_a[1];
+        const usize sb1 = cb.stride_b[1];
+        const bool do_par = (total >= par_threshold) && (n1 >= 2u);
+        const usize thresh = do_par ? usize{2} : Limits<usize>::kMax;
+        const u32 workers = do_par ? max_workers : u32{1};
+        keel::parallel_for(n1, thresh,
+            [=](usize c0, usize c1) {
+                for (usize c = c0; c < c1; ++c) {
+                    span_op(pa + c * sa1, sa0, pb + c * sb1, sb0, dst + c * n0, n0);
+                }
+            },
+            workers);
+        return;
+    }
+
+    usize outer_count = 1u;
+    for (i32 k = 1; k < cb.ndim; ++k) outer_count *= cb.dim[k];
+
+    const bool do_par = (total >= par_threshold) && (outer_count >= 2u);
+    const usize thresh = do_par ? usize{2} : Limits<usize>::kMax;
+    const u32 workers = do_par ? max_workers : u32{1};
+    keel::parallel_for(outer_count, thresh,
+        [=](usize u0, usize u1) {
+            usize coords[kMaxBroadcastRank]{};
+            usize rem = u0;
+            usize a_off = 0u;
+            usize b_off = 0u;
+            for (i32 k = 1; k < cb.ndim; ++k) {
+                const usize idx = rem % cb.dim[k];
+                rem /= cb.dim[k];
+                coords[k] = idx;
+                a_off += idx * cb.stride_a[k];
+                b_off += idx * cb.stride_b[k];
+            }
+            for (usize u = u0; u < u1; ++u) {
+                span_op(pa + a_off, sa0, pb + b_off, sb0, dst + u * n0, n0);
+                for (i32 k = 1; k < cb.ndim; ++k) {
+                    ++coords[k];
+                    a_off += cb.stride_a[k];
+                    b_off += cb.stride_b[k];
+                    if (coords[k] < cb.dim[k]) break;
+                    a_off -= coords[k] * cb.stride_a[k];
+                    b_off -= coords[k] * cb.stride_b[k];
+                    coords[k] = 0u;
+                }
+            }
+        },
+        workers);
+}
+
+template <RealScalar R>
+inline void minmax_binary(const R* a, usize stride_a, const R* b, usize stride_b,
+                          R* out, usize n, bool is_max, bool omit_nan = true) noexcept {
+    if (n == 0u || a == nullptr || b == nullptr || out == nullptr) return;
+    auto eval_pair = [is_max, omit_nan](R x, R y) noexcept -> R {
+        const bool xn = keel::is_nan(x);
+        const bool yn = keel::is_nan(y);
+        if (xn && yn) return x;
+        if (omit_nan) {
+            if (xn) return y;
+            if (yn) return x;
+        } else {
+            if (xn || yn) return keel::Limits<R>::quiet_nan();
+        }
+        return is_max ? ((x > y) ? x : y) : ((x < y) ? x : y);
+    };
+    keel::parallel_for(n, usize{262144},
+        [=](usize s, usize e) noexcept {
+            if (stride_a != 0u && stride_b != 0u) {
+                for (usize i = s; i < e; ++i) out[i] = eval_pair(a[i], b[i]);
+            } else if (stride_a != 0u) {
+                const R bv = b[0];
+                for (usize i = s; i < e; ++i) out[i] = eval_pair(a[i], bv);
+            } else if (stride_b != 0u) {
+                const R av = a[0];
+                for (usize i = s; i < e; ++i) out[i] = eval_pair(av, b[i]);
+            } else {
+                const R cv = eval_pair(a[0], b[0]);
+                for (usize i = s; i < e; ++i) out[i] = cv;
+            }
+        },
+        u32{6});
+}
+
+template <RealScalar R>
+inline void binary_op_strided_outer(
+    BinaryOp op,
+    const R* a_base,
+    const R* b_base,
+    R* dst_base,
+    usize span_len,
+    usize a_span_len,
+    usize b_span_len,
+    usize outer_count,
+    ArrayRef<usize> outer_dims,
+    ArrayRef<usize> a_outer_strides,
+    ArrayRef<usize> b_outer_strides,
+    ArrayRef<usize> dst_outer_strides) noexcept {
+    if (span_len == 0u || outer_count == 0u || a_base == nullptr || b_base == nullptr || dst_base == nullptr) {
+        return;
+    }
+    const usize n_dims = outer_dims.size();
+    auto worker = [&](usize u0, usize u1) noexcept {
+        usize coords[kMaxBroadcastRank]{};
+        usize rem = u0;
+        usize a_off = 0u;
+        usize b_off = 0u;
+        usize d_off = 0u;
+        for (usize d = 0u; d < n_dims; ++d) {
+            const usize dim_v = outer_dims[d];
+            const usize c = rem % dim_v;
+            rem /= dim_v;
+            coords[d] = c;
+            a_off += c * a_outer_strides[d];
+            b_off += c * b_outer_strides[d];
+            d_off += c * dst_outer_strides[d];
+        }
+        for (usize u = u0; u < u1; ++u) {
+            broadcast_2d_colmajor<R>(op, a_base + a_off, a_span_len, usize{1},
+                                     b_base + b_off, b_span_len, usize{1},
+                                     dst_base + d_off, span_len, usize{1});
+            if (u + 1u < u1) {
+                for (usize d = 0u; d < n_dims; ++d) {
+                    ++coords[d];
+                    a_off += a_outer_strides[d];
+                    b_off += b_outer_strides[d];
+                    d_off += dst_outer_strides[d];
+                    if (coords[d] < outer_dims[d]) break;
+                    a_off -= coords[d] * a_outer_strides[d];
+                    b_off -= coords[d] * b_outer_strides[d];
+                    d_off -= coords[d] * dst_outer_strides[d];
+                    coords[d] = 0u;
+                }
+            }
+        }
+    };
+    if (span_len < usize{65536} && span_len * outer_count >= usize{65536} && outer_count >= usize{4}) {
+        const usize grain = keel::max<usize>(usize{1}, usize{32768} / span_len);
+        keel::parallel_for(outer_count, grain, worker);
+    } else {
+        worker(usize{0}, outer_count);
+    }
+}
+
 // ============================================================================
 // 12. Relational Comparisons & Mixed Real-Complex Binary Kernels
 // ============================================================================
@@ -2397,7 +2591,7 @@ extern template void cmp_vs<u8>(CmpOp, const u8*, u8, u8*, usize) noexcept;
 extern template void cmp_int_vs_f64<u8>(CmpOp, const u8*, f64, u8*, usize) noexcept;
 extern template void cmp_int_vs_f64<i32>(CmpOp, const i32*, f64, u8*, usize) noexcept;
 
-enum class MixedOperandTag : u8 { Complex = 0, Double = 1, Single = 2 };
+enum class MixedOperandTag : u8 { Complex = 0, Double = 1, Single = 2, Complex32 = 3 };
 
 bool mixed_complex_span(
     BinaryOp op,
@@ -2411,7 +2605,29 @@ bool broadcast_mixed_complex_2d(
     const void* b, MixedOperandTag tb, usize br, usize bc,
     c64* out, usize out_r, usize out_c) noexcept;
 
-void real_to_f32(const c64* x, f32* out, usize n) noexcept;
+bool broadcast_mixed_complex_nd(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, ArrayRef<usize> dims_a,
+    const void* b, MixedOperandTag tb, ArrayRef<usize> dims_b,
+    c64* out, ArrayRef<usize> out_dims) noexcept;
+
+bool mixed_complex32_span(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, usize stride_a,
+    const void* b, MixedOperandTag tb, usize stride_b,
+    c32* out, usize n) noexcept;
+
+bool broadcast_mixed_complex32_2d(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, usize ar, usize ac,
+    const void* b, MixedOperandTag tb, usize br, usize bc,
+    c32* out, usize out_r, usize out_c) noexcept;
+
+bool broadcast_mixed_complex32_nd(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, ArrayRef<usize> dims_a,
+    const void* b, MixedOperandTag tb, ArrayRef<usize> dims_b,
+    c32* out, ArrayRef<usize> out_dims) noexcept;
 
 } // namespace keel::vmath
 

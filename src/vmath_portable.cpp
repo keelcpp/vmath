@@ -1944,30 +1944,50 @@ template <typename T>
 
 inline c64 read_complex_elem_portable(const void* p, MixedOperandTag t, usize idx) noexcept {
     switch (t) {
-        case MixedOperandTag::Complex: return static_cast<const c64*>(p)[idx];
-        case MixedOperandTag::Double:  return c64(static_cast<const f64*>(p)[idx], 0.0);
-        case MixedOperandTag::Single:  return c64(as<f64>(static_cast<const f32*>(p)[idx]), 0.0);
+        case MixedOperandTag::Complex:   return static_cast<const c64*>(p)[idx];
+        case MixedOperandTag::Double:    return c64(static_cast<const f64*>(p)[idx], 0.0);
+        case MixedOperandTag::Single:    return c64(as<f64>(static_cast<const f32*>(p)[idx]), 0.0);
+        case MixedOperandTag::Complex32: {
+            const c32 z = static_cast<const c32*>(p)[idx];
+            return c64(as<f64>(z.real()), as<f64>(z.imag()));
+        }
     }
     return c64(0.0, 0.0);
 }
 
+inline c32 read_complex32_elem_portable(const void* p, MixedOperandTag t, usize idx) noexcept {
+    switch (t) {
+        case MixedOperandTag::Complex32: return static_cast<const c32*>(p)[idx];
+        case MixedOperandTag::Single:    return c32(static_cast<const f32*>(p)[idx], 0.0f);
+        case MixedOperandTag::Double:    return c32(as<f32>(static_cast<const f64*>(p)[idx]), 0.0f);
+        case MixedOperandTag::Complex: {
+            const c64 z = static_cast<const c64*>(p)[idx];
+            return c32(as<f32>(z.real()), as<f32>(z.imag()));
+        }
+    }
+    return c32(0.0f, 0.0f);
+}
+
 inline const void* advance_complex_ptr_portable(const void* p, MixedOperandTag t, usize off) noexcept {
     switch (t) {
-        case MixedOperandTag::Complex: return static_cast<const c64*>(p) + off;
-        case MixedOperandTag::Double:  return static_cast<const f64*>(p) + off;
-        case MixedOperandTag::Single:  return static_cast<const f32*>(p) + off;
+        case MixedOperandTag::Complex:   return static_cast<const c64*>(p) + off;
+        case MixedOperandTag::Double:    return static_cast<const f64*>(p) + off;
+        case MixedOperandTag::Single:    return static_cast<const f32*>(p) + off;
+        case MixedOperandTag::Complex32: return static_cast<const c32*>(p) + off;
     }
     return p;
 }
 
-inline c64 eval_complex_binop_portable(BinaryOp op, c64 x, c64 y) noexcept {
+template <ComplexScalar C>
+inline C eval_complex_binop_portable(BinaryOp op, C x, C y) noexcept {
+    using R = RealOf<C>;
     switch (op) {
         case BinaryOp::Add: return x + y;
         case BinaryOp::Sub: return x - y;
         case BinaryOp::Mul: return x * y;
         case BinaryOp::Div: return x / y;
     }
-    return c64(0.0, 0.0);
+    return C(as<R>(0), as<R>(0));
 }
 
 } // namespace
@@ -2070,6 +2090,22 @@ bool mixed_complex_span(
     return has_imag;
 }
 
+bool mixed_complex32_span(
+    BinaryOp op,
+    const void* a, MixedOperandTag ta, usize stride_a,
+    const void* b, MixedOperandTag tb, usize stride_b,
+    c32* out, usize n) noexcept {
+    bool has_imag = false;
+    for (usize i = 0u; i < n; ++i) {
+        const c32 va = read_complex32_elem_portable(a, ta, stride_a == 0u ? 0u : i);
+        const c32 vb = read_complex32_elem_portable(b, tb, stride_b == 0u ? 0u : i);
+        const c32 v  = eval_complex_binop_portable(op, va, vb);
+        if (v.imag() != 0.0f) has_imag = true;
+        out[i] = v;
+    }
+    return has_imag;
+}
+
 bool broadcast_mixed_complex_2d(
     BinaryOp op,
     const void* a, MixedOperandTag ta, usize ar, usize ac,
@@ -2117,14 +2153,6 @@ bool broadcast_mixed_complex_2d(
         },
         detail::kCheapMaxWorkers);
     return any_imag.load(MemoryOrder::Relaxed) != u8{0};
-}
-
-void real_to_f32(const c64* x, f32* out, usize n) noexcept {
-    detail::parallel_run(n, detail::kCheapThreshold / 2u,
-        [=](usize s, usize e) noexcept {
-            for (usize i = s; i < e; ++i) out[i] = as<f32>(x[i].real());
-        },
-        detail::kCheapMaxWorkers);
 }
 
 } // namespace keel::vmath

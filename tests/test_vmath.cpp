@@ -1343,8 +1343,34 @@ void test_mixed_complex_suite() {
         lout.data(), kLarge, 1u));
     CHECK(lout[12345].real() == lc[12345].real() + 2.0 && lout[12345].imag() == 1.0);
 
-    vmath::real_to_f32(lc.data(), lf.data(), kLarge);
-    CHECK(lf[0] == 0.0f && lf[99] == 99.0f && lf[139999] == as<f32>(lc[139999].real()));
+    // widen_c32_to_c64, narrow_c64_to_c32, mixed_complex32_span, and broadcast_mixed_complex32_nd
+    Array<c32> lc32(kLarge), lout32(kLarge);
+    vmath::narrow_c64_to_c32(lc.data(), lc32.data(), kLarge);
+    CHECK(lc32[12345].real() == as<f32>(lc[12345].real()) && lc32[12345].imag() == 1.0f);
+    Array<c64> lwiden(kLarge);
+    vmath::widen_c32_to_c64(lc32.data(), lwiden.data(), kLarge);
+    CHECK(lwiden[12345].real() == as<f64>(lc32[12345].real()) && lwiden[12345].imag() == 1.0);
+
+    for (usize i = 0u; i < kLarge; ++i) lf[i] = 2.0f;
+    CHECK(vmath::mixed_complex32_span(
+        vmath::BinaryOp::Mul,
+        lc32.data(), vmath::MixedOperandTag::Complex32, 1u,
+        lf.data(), vmath::MixedOperandTag::Single, 1u,
+        lout32.data(), kLarge));
+    CHECK(lout32[123].real() == 2.0f * lc32[123].real() && lout32[123].imag() == 2.0f);
+
+    const usize nd_da[2] = {3u, 1u};
+    const usize nd_db[2] = {1u, 4u};
+    const usize nd_od[2] = {3u, 4u};
+    c32 nd_a[3] = {c32(1.0f, 2.0f), c32(3.0f, -1.0f), c32(0.0f, 4.0f)};
+    f32 nd_b[4] = {2.0f, 3.0f, 4.0f, 5.0f};
+    c32 nd_out[12]{};
+    CHECK(vmath::broadcast_mixed_complex32_nd(
+        vmath::BinaryOp::Add,
+        nd_a, vmath::MixedOperandTag::Complex32, ArrayRef<usize>(nd_da, 2u),
+        nd_b, vmath::MixedOperandTag::Single, ArrayRef<usize>(nd_db, 2u),
+        nd_out, ArrayRef<usize>(nd_od, 2u)));
+    CHECK(nd_out[1 + 2 * 3].real() == 7.0f && nd_out[1 + 2 * 3].imag() == -1.0f);
 }
 
 void test_vmath_fused_suite() {
@@ -1970,6 +1996,56 @@ void test_tensor_ops_suite() {
         vmath::ndgrid_3d_f64(ArrayRef<f64>(gx, 2u), ArrayRef<f64>(gy, 3u), ArrayRef<f64>(gz, 2u),
                                mx3, my3, mz3);
         CHECK(mx3[0] == 1.0 && mx3[1] == 2.0 && my3[4] == 30.0 && mz3[0] == 100.0 && mz3[6] == 200.0);
+    }
+
+    // Complex single (<c32>) tensor ops, sign<c32|c64>, pack_complex_strided, Stage 2/3/VM kernels
+    {
+        c32 z4[4] = {c32(0.0f, 0.0f), c32(3.0f, 4.0f), c32(-5.0f, 0.0f), c32(0.0f, -2.0f)};
+        c32 s4[4]{};
+        vmath::sign<c32>(z4, s4, 4u);
+        CHECK(s4[0].real() == 0.0f && s4[0].imag() == 0.0f);
+        CHECK(near_rel_abs(s4[1].real(), 0.6f, 1e-6f, 1e-6f) && near_rel_abs(s4[1].imag(), 0.8f, 1e-6f, 1e-6f));
+        CHECK(s4[2].real() == -1.0f && s4[3].imag() == -1.0f);
+
+        const f32 rp[3] = {1.0f, 2.0f, 3.0f};
+        const f32 ip_s = 7.0f;
+        c32 pk[3]{};
+        vmath::pack_complex_strided<f32>(rp, 1u, &ip_s, 0u, pk, 3u);
+        CHECK(pk[0].real() == 1.0f && pk[2].real() == 3.0f && pk[1].imag() == 7.0f);
+
+        // minmax_binary & count_nonzero<c32> & diff_once_bno_c32 & cumscan_bno_c32
+        f32 ma[3] = {1.0f, Limits<f32>::quiet_nan(), 5.0f};
+        f32 mb = 3.0f;
+        f32 mout[3]{};
+        vmath::minmax_binary<f32>(ma, 1u, &mb, 0u, mout, 3u, true, true);
+        CHECK(mout[0] == 3.0f && mout[1] == 3.0f && mout[2] == 5.0f);
+        CHECK(vmath::count_nonzero<c32>(z4, 4u) == 3u);
+        c32 cdif[3]{};
+        vmath::diff_once_bno_c32(z4, 1u, 4u, 1u, cdif);
+        CHECK(cdif[0].real() == 3.0f && cdif[0].imag() == 4.0f);
+        c32 csum[4]{};
+        vmath::cumscan_bno_c32(vmath::CumScanOp::Sum, z4, 1u, 4u, 1u, false, false, csum);
+        CHECK(csum[3].real() == -2.0f && csum[3].imag() == 2.0f);
+
+        // Stage 2 Euler + conj-mul + abs_sq<c32> + VM fma
+        const f32 th[2] = {0.0f, 1.0f};
+        c32 eout[2]{};
+        vmath::fused_exp_complex_affine_real<f32>(th, c32(0.0f, 1.0f), c32(0.0f, 0.0f), eout, 2u);
+        CHECK(near_rel_abs(eout[0].real(), 1.0f, 1e-6f, 1e-6f));
+        CHECK(near_rel_abs(eout[1].real(), keel::cos(1.0f), 1e-5f, 1e-5f));
+        CHECK(near_rel_abs(eout[1].imag(), keel::sin(1.0f), 1e-5f, 1e-5f));
+
+        f32 asq[2]{};
+        vmath::fused_abs_sq_cx(z4 + 1, asq, 2u);
+        CHECK(asq[0] == 25.0f && asq[1] == 25.0f);
+
+        c32 fout[2]{};
+        const bool hi = vmath::fused_fma_mixed_cx<c32>(
+            eout, nullptr, c32(0.0f, 0.0f),
+            z4 + 1, nullptr, c32(0.0f, 0.0f),
+            nullptr, nullptr, c32(2.0f, 0.0f),
+            true, fout, 2u);
+        CHECK(hi && near_rel_abs(fout[0].real(), 7.0f, 1e-5f, 1e-5f));
     }
 }
 
