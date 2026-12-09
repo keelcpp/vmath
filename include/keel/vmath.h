@@ -2591,6 +2591,42 @@ extern template void cmp_vs<u8>(CmpOp, const u8*, u8, u8*, usize) noexcept;
 extern template void cmp_int_vs_f64<u8>(CmpOp, const u8*, f64, u8*, usize) noexcept;
 extern template void cmp_int_vs_f64<i32>(CmpOp, const i32*, f64, u8*, usize) noexcept;
 
+template <ComplexScalar C>
+void cmp_complex_vv(CmpOp op, const C* a, usize stride_a, const C* b, usize stride_b, u8* out, usize n) noexcept;
+
+extern template void cmp_complex_vv<c32>(CmpOp, const c32*, usize, const c32*, usize, u8*, usize) noexcept;
+extern template void cmp_complex_vv<c64>(CmpOp, const c64*, usize, const c64*, usize, u8*, usize) noexcept;
+
+enum class LogicalBinOp : u8 { And = 0, Or = 1, Xor = 2 };
+
+void logical_not_u8(const u8* src, u8* dst, usize n) noexcept;
+[[nodiscard]] bool logical_not_f64(const f64* src, u8* dst, usize n) noexcept;
+[[nodiscard]] bool logical_not_c64(const c64* src, u8* dst, usize n) noexcept;
+[[nodiscard]] bool logical_not_c32(const c32* src, u8* dst, usize n) noexcept;
+[[nodiscard]] bool logical_truth_c64(const c64* src, u8* dst, usize n) noexcept;
+[[nodiscard]] bool logical_truth_c32(const c32* src, u8* dst, usize n) noexcept;
+void logical_binary_u8(LogicalBinOp op, const u8* a, usize stride_a,
+                       const u8* b, usize stride_b, u8* dst, usize n) noexcept;
+
+[[nodiscard]] bool any_pow_complex_f64(const f64* a, usize stride_a,
+                                       const f64* b, usize stride_b, usize n) noexcept;
+
+void frexp_f64(const f64* src, f64* mant, f64* exp_f64, usize n) noexcept;
+void frexp_f32(const f32* src, f32* mant, f64* exp_f64, usize n) noexcept;
+void frexp_c64(const c64* src, c64* mant, f64* exp_f64, usize n) noexcept;
+void frexp_c32(const c32* src, c32* mant, f64* exp_f64, usize n) noexcept;
+
+void subplus_f64(const f64* src, f64* dst, usize n) noexcept;
+void atan2_zero_num_f64(const f64* src, f64* dst, usize n) noexcept;
+void atan2_zero_num_f32(const f32* src, f32* dst, usize n) noexcept;
+void pack_complex_f64_to_c32(const f64* re, usize stride_re,
+                             const f64* im, usize stride_im, c32* dst, usize n) noexcept;
+void unwrap_1d_f64(f64* data, usize n, f64 tol) noexcept;
+
+[[nodiscard]] f64 prod_f64(const f64* in, usize n) noexcept;
+[[nodiscard]] c64 sum_c64(const c64* in, usize n) noexcept;
+[[nodiscard]] c64 prod_c64(const c64* in, usize n) noexcept;
+
 enum class MixedOperandTag : u8 { Complex = 0, Double = 1, Single = 2, Complex32 = 3 };
 
 bool mixed_complex_span(

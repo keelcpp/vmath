@@ -2049,6 +2049,130 @@ void test_tensor_ops_suite() {
     }
 }
 
+void test_num_kernels_suite() {
+    {
+        const c64 a[3] = {c64(1.0, 2.0), c64(3.0, 0.0), c64(2.0, -1.0)};
+        const c64 b[3] = {c64(1.0, 2.0), c64(2.0, 9.0), c64(2.0, 5.0)};
+        u8 out[3]{};
+        vmath::cmp_complex_vv<c64>(vmath::CmpOp::Eq, a, 1u, b, 1u, out, 3u);
+        CHECK(out[0] == 1u && out[1] == 0u && out[2] == 0u);
+        vmath::cmp_complex_vv<c64>(vmath::CmpOp::Gt, a, 1u, b, 1u, out, 3u);
+        CHECK(out[0] == 0u && out[1] == 1u && out[2] == 0u);
+    }
+    {
+        const u8 lu[3] = {1u, 0u, 2u};
+        u8 lo[3]{};
+        vmath::logical_not_u8(lu, lo, 3u);
+        CHECK(lo[0] == 0u && lo[1] == 1u && lo[2] == 0u);
+        const f64 df[3] = {0.0, 2.5, -1.0};
+        CHECK(vmath::logical_not_f64(df, lo, 3u));
+        CHECK(lo[0] == 1u && lo[1] == 0u && lo[2] == 0u);
+        const f64 dn[2] = {1.0, kNaN};
+        CHECK(!vmath::logical_not_f64(dn, lo, 2u));
+        const c64 cx[2] = {c64(0.0, 0.0), c64(0.0, 1.0)};
+        CHECK(vmath::logical_not_c64(cx, lo, 2u));
+        CHECK(lo[0] == 1u && lo[1] == 0u);
+        CHECK(vmath::logical_truth_c64(cx, lo, 2u));
+        CHECK(lo[0] == 0u && lo[1] == 1u);
+        const u8 rhs[3] = {1u, 1u, 0u};
+        vmath::logical_binary_u8(vmath::LogicalBinOp::Xor, lo, 1u, rhs, 1u, lo, 2u);
+        CHECK(lo[0] == 1u && lo[1] == 0u);
+    }
+    {
+        const f64 a[2] = {-2.0, 2.0};
+        const f64 b_int[2] = {3.0, 0.5};
+        const f64 b_frac[2] = {0.5, 0.5};
+        CHECK(!vmath::any_pow_complex_f64(a, 1u, b_int, 1u, 2u));
+        CHECK(vmath::any_pow_complex_f64(a, 1u, b_frac, 1u, 2u));
+    }
+    {
+        const f64 src[2] = {0.0, 4.0};
+        f64 mant[2]{}, expv[2]{};
+        vmath::frexp_f64(src, mant, expv, 2u);
+        CHECK(mant[0] == 0.0 && expv[0] == 0.0);
+        CHECK(mant[1] == 0.5 && expv[1] == 3.0);
+
+        const c64 zsrc[2] = {c64(4.0, 0.0), c64(0.0, 0.0)};
+        c64 zmant[2]{};
+        vmath::frexp_c64(zsrc, zmant, expv, 2u);
+        CHECK(zmant[0].re == 0.5 && zmant[0].im == 0.0 && expv[0] == 3.0);
+        CHECK(zmant[1].re == 0.0 && expv[1] == 0.0);
+
+        const f64 ssrc[3] = {-2.0, 3.5, kNaN};
+        f64 sout[3]{};
+        vmath::subplus_f64(ssrc, sout, 3u);
+        CHECK(sout[0] == 0.0 && sout[1] == 3.5 && keel::is_nan(sout[2]));
+
+        vmath::atan2_zero_num_f64(src, sout, 2u);
+        CHECK(sout[0] == 0.0 && sout[1] == 0.0);
+
+        f64 uw[3] = {0.0, kTau - 0.1, kTau * 2.0 - 0.2};
+        vmath::unwrap_1d_f64(uw, 3u, kPi);
+        CHECK(near_rel_abs(uw[1], -0.1, 1e-12, 1e-12));
+        CHECK(near_rel_abs(uw[2], -0.2, 1e-12, 1e-12));
+    }
+    {
+        const f64 v[3] = {2.0, 3.0, 4.0};
+        CHECK(vmath::prod_f64(v, 3u) == 24.0);
+        const c64 z[2] = {c64(1.0, 2.0), c64(3.0, -1.0)};
+        CHECK(vmath::sum_c64(z, 2u).re == 4.0 && vmath::sum_c64(z, 2u).im == 1.0);
+        CHECK(vmath::prod_c64(z, 2u).re == 5.0 && vmath::prod_c64(z, 2u).im == 5.0);
+        const f64 r1 = vmath::reduce_1d_op(
+            v, 3u, []() noexcept { return 0.0; },
+            [](f64 acc, f64 x) noexcept { return acc + x; },
+            [](f64 acc, usize n) noexcept { return acc / as<f64>(n); });
+        CHECK(r1 == 3.0);
+    }
+    {
+        const f64 a0[2] = {10.0, 20.0};
+        const f64 a1[2] = {1.0, 2.0};
+        const ArrayRef<f64> axes[2] = {ArrayRef<f64>(a0, 2u), ArrayRef<f64>(a1, 2u)};
+        f64 g0[4]{}, g1[4]{};
+        f64* gouts[2] = {g0, g1};
+        vmath::ndgrid_nd_f64(ArrayRef<ArrayRef<f64>>(axes, 2u), ArrayRef<f64*>(gouts, 2u));
+        CHECK(g0[0] == 10.0 && g0[1] == 20.0 && g0[2] == 10.0 && g0[3] == 20.0);
+        CHECK(g1[0] == 1.0 && g1[1] == 1.0 && g1[2] == 2.0 && g1[3] == 2.0);
+    }
+    {
+        const c64 in[3] = {c64(5.0, 0.0), c64(1.0, 2.0), c64(1.0, -2.0)};
+        c64 out[3]{};
+        CHECK(vmath::cplxpair_bno_c64(in, 1u, 3u, 1u, 1e-12, out));
+        CHECK(out[0].im == -2.0 && out[1].im == 2.0 && out[2].re == 5.0);
+        const c64 bad[2] = {c64(1.0, 2.0), c64(5.0, 0.0)};
+        c64 bad_out[2]{};
+        CHECK(!vmath::cplxpair_bno_c64(bad, 1u, 2u, 1u, 1e-12, bad_out));
+    }
+    {
+        const f64 src[3] = {1.0, kNaN, 2.0};
+        f64 dst[3] = {1.0, 1.0, 3.0};
+        vmath::cum_propagate_nan_bno_f64(src, 1u, 3u, 1u, dst);
+        CHECK(dst[0] == 1.0 && keel::is_nan(dst[1]) && keel::is_nan(dst[2]));
+
+        const f64 ex[3] = {3.0, 5.0, 2.0};
+        f64 idx[3]{};
+        vmath::cum_extrema_indices_bno_f64(ex, 1u, 3u, 1u, true, false, false, idx);
+        CHECK(idx[0] == 1.0 && idx[1] == 2.0 && idx[2] == 2.0);
+    }
+    {
+        f64 idx[2] = {1.0, 2.0};
+        const usize nld[1] = {2u}, nls[1] = {1u};
+        const usize ld[1] = {3u}, ls[1] = {2u};
+        vmath::remap_linear_minmax_index_f64(
+            idx, 2u, ArrayRef<usize>(nld, 1u), ArrayRef<usize>(nls, 1u),
+            ArrayRef<usize>(ld, 1u), ArrayRef<usize>(ls, 1u));
+        CHECK(idx[0] == 1.0 && idx[1] == 4.0);
+
+        const f64 a[2] = {1.0, kNaN};
+        const f64 b[1] = {2.0};
+        f64 out[2] = {10.0, 20.0};
+        const usize da[2] = {2u, 1u}, db[2] = {1u, 1u}, od[2] = {2u, 1u};
+        vmath::mask_binary_includenan_f64(
+            a, ArrayRef<usize>(da, 2u), b, ArrayRef<usize>(db, 2u),
+            out, ArrayRef<usize>(od, 2u));
+        CHECK(out[0] == 10.0 && keel::is_nan(out[1]));
+    }
+}
+
 } // namespace
 
 int main() {
@@ -2075,6 +2199,7 @@ int main() {
     test_mixed_complex_suite();
     test_vmath_fused_suite();
     test_tensor_ops_suite();
+    test_num_kernels_suite();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);

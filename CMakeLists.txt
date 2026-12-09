@@ -61,6 +61,7 @@ if(KEEL_VMATH_WITH_HIGHWAY)
 endif()
 
 set(KEEL_VMATH_SOURCES
+    src/vmath_num_kernels.cpp
     src/vmath_order_stats.cpp
     src/vmath_tensor_ops.cpp
     src/vmath_fused_scalar.cpp

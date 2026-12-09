@@ -158,6 +158,18 @@ void reduce_sum_mean_bno_f32_to_f64(const f32* src, usize b_inner, usize n_slice
 void reduce_sum_mean_bno_u8_to_f64(const u8* src, usize b_inner, usize n_slice, usize o_outer,
                                    bool is_mean, f64* dst, u32 max_workers = 6u) noexcept;
 
+template <typename SrcT, typename InitFn, typename AccumFn, typename FinalFn>
+[[nodiscard]] inline auto reduce_1d_op(const SrcT* src, usize n,
+                                       InitFn init_fn, AccumFn accum_fn, FinalFn final_fn) noexcept {
+    auto acc = init_fn();
+    if (src != nullptr) {
+        for (usize i = 0u; i < n; ++i) {
+            acc = accum_fn(acc, src[i]);
+        }
+    }
+    return final_fn(acc, n);
+}
+
 // Generic parallel strip-mined B x N x O accumulator reduction (covers sum/prod/mean/omitnan).
 template <typename SrcT, typename OutT, typename InitFn, typename AccumFn, typename FinalFn>
 inline void reduce_bno_op(const SrcT* src, usize b_inner, usize n_slice, usize o_outer,
@@ -405,5 +417,33 @@ void meshgrid_3d_f64(ArrayRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> z,
 void ndgrid_2d_f64(ArrayRef<f64> x, ArrayRef<f64> y, f64* x_out, f64* y_out) noexcept;
 void ndgrid_3d_f64(ArrayRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> z,
                      f64* x_out, f64* y_out, f64* z_out) noexcept;
+void ndgrid_nd_f64(ArrayRef<ArrayRef<f64>> axes, ArrayRef<f64*> outs) noexcept;
+
+// ============================================================================
+// 8. Complex Pairing, Cumulative Helpers & Masked NaN Propagation
+// ============================================================================
+
+[[nodiscard]] bool cplxpair_bno_c64(const c64* src, usize b_inner, usize n_slice, usize o_outer,
+                                    f64 tol, c64* dst, Allocator* scratch_alloc = nullptr) noexcept;
+
+void cum_propagate_nan_bno_f64(const f64* src, usize b_inner, usize n_slice, usize o_outer, f64* dst) noexcept;
+void cum_propagate_nan_bno_c32(const c32* src, usize b_inner, usize n_slice, usize o_outer, c32* dst) noexcept;
+void cum_propagate_nan_bno_c64(const c64* src, usize b_inner, usize n_slice, usize o_outer, c64* dst) noexcept;
+
+void cum_extrema_indices_bno_f64(const f64* src, usize b_inner, usize n_slice, usize o_outer,
+                                 bool is_max, bool reverse, bool include_nan, f64* out_idx_1based) noexcept;
+void cum_extrema_indices_bno_c64(const c64* src, usize b_inner, usize n_slice, usize o_outer,
+                                 bool is_max, bool reverse, bool include_nan, f64* out_idx_1based) noexcept;
+
+void remap_linear_minmax_index_f64(f64* idx_1based, usize total,
+                                   ArrayRef<usize> non_listed_dims, ArrayRef<usize> non_listed_strides,
+                                   ArrayRef<usize> listed_dims, ArrayRef<usize> listed_strides) noexcept;
+
+void mask_binary_includenan_f64(const f64* a, ArrayRef<usize> dims_a,
+                                const f64* b, ArrayRef<usize> dims_b,
+                                f64* dst, ArrayRef<usize> out_dims) noexcept;
+void mask_binary_includenan_f32(const f32* a, ArrayRef<usize> dims_a,
+                                const f32* b, ArrayRef<usize> dims_b,
+                                f32* dst, ArrayRef<usize> out_dims) noexcept;
 
 } // namespace keel::vmath
