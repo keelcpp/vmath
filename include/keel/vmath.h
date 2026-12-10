@@ -291,6 +291,15 @@ inline void atan(const In& in, Out&& out) noexcept {
     atan<S>(s.in, s.out, s.n);
 }
 
+template <ComplexScalar C>
+void atan_branch(const C* in, C* out, usize n) noexcept;
+template <typename C = void, typename In, typename Out, typename S = detail::DeduceElem<C, In>>
+    requires ComplexScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void atan_branch(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    atan_branch<S>(s.in, s.out, s.n);
+}
+
 template <RealScalar T>
 void atan2(const T* y, const T* x, T* out, usize n) noexcept;
 template <typename T = void, typename Y, typename X, typename Out, typename S = detail::DeduceElem<T, Y>>
@@ -321,8 +330,10 @@ inline void sincos(const In& in, OutSin&& out_sin, OutCos&& out_cos) noexcept {
 
 template <RealScalar T>
 void sind(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void sind(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void sind(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     sind<S>(s.in, s.out, s.n);
@@ -330,8 +341,10 @@ inline void sind(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void cosd(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void cosd(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void cosd(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     cosd<S>(s.in, s.out, s.n);
@@ -339,8 +352,10 @@ inline void cosd(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void tand(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void tand(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void tand(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     tand<S>(s.in, s.out, s.n);
@@ -348,8 +363,10 @@ inline void tand(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void asind(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void asind(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void asind(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     asind<S>(s.in, s.out, s.n);
@@ -357,8 +374,10 @@ inline void asind(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void acosd(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void acosd(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void acosd(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     acosd<S>(s.in, s.out, s.n);
@@ -366,8 +385,10 @@ inline void acosd(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void atand(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void atand(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void atand(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     atand<S>(s.in, s.out, s.n);
@@ -384,8 +405,10 @@ inline void atan2d(const Y& y, const X& x, Out&& out) noexcept {
 
 template <RealScalar T>
 void sinpi(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void sinpi(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void sinpi(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     sinpi<S>(s.in, s.out, s.n);
@@ -393,8 +416,10 @@ inline void sinpi(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void cospi(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void cospi(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void cospi(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     cospi<S>(s.in, s.out, s.n);
@@ -402,8 +427,10 @@ inline void cospi(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void sec(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void sec(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void sec(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     sec<S>(s.in, s.out, s.n);
@@ -411,8 +438,10 @@ inline void sec(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void csc(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void csc(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void csc(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     csc<S>(s.in, s.out, s.n);
@@ -420,8 +449,10 @@ inline void csc(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void cot(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void cot(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void cot(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     cot<S>(s.in, s.out, s.n);
@@ -429,8 +460,10 @@ inline void cot(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void sech(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void sech(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void sech(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     sech<S>(s.in, s.out, s.n);
@@ -438,8 +471,10 @@ inline void sech(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void csch(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void csch(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void csch(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     csch<S>(s.in, s.out, s.n);
@@ -447,8 +482,10 @@ inline void csch(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void coth(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void coth(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void coth(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     coth<S>(s.in, s.out, s.n);
@@ -456,8 +493,10 @@ inline void coth(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void secd(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void secd(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void secd(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     secd<S>(s.in, s.out, s.n);
@@ -465,8 +504,10 @@ inline void secd(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void cscd(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void cscd(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void cscd(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     cscd<S>(s.in, s.out, s.n);
@@ -474,8 +515,10 @@ inline void cscd(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void cotd(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void cotd(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void cotd(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     cotd<S>(s.in, s.out, s.n);
@@ -483,8 +526,10 @@ inline void cotd(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void asec(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void asec(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void asec(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     asec<S>(s.in, s.out, s.n);
@@ -492,8 +537,10 @@ inline void asec(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void acsc(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void acsc(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void acsc(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     acsc<S>(s.in, s.out, s.n);
@@ -501,8 +548,10 @@ inline void acsc(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void acot(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void acot(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void acot(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     acot<S>(s.in, s.out, s.n);
@@ -510,8 +559,10 @@ inline void acot(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void asech(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void asech(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void asech(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     asech<S>(s.in, s.out, s.n);
@@ -519,8 +570,10 @@ inline void asech(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void acsch(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void acsch(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void acsch(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     acsch<S>(s.in, s.out, s.n);
@@ -528,8 +581,10 @@ inline void acsch(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void acoth(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void acoth(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void acoth(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     acoth<S>(s.in, s.out, s.n);
@@ -537,8 +592,10 @@ inline void acoth(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void asecd(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void asecd(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void asecd(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     asecd<S>(s.in, s.out, s.n);
@@ -546,8 +603,10 @@ inline void asecd(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void acscd(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void acscd(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void acscd(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     acscd<S>(s.in, s.out, s.n);
@@ -555,8 +614,10 @@ inline void acscd(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void acotd(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void acotd(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void acotd(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     acotd<S>(s.in, s.out, s.n);
@@ -630,6 +691,15 @@ template <typename T = void, typename In, typename Out, typename S = detail::Ded
 inline void atanh(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     atanh<S>(s.in, s.out, s.n);
+}
+
+template <ComplexScalar C>
+void atanh_branch(const C* in, C* out, usize n) noexcept;
+template <typename C = void, typename In, typename Out, typename S = detail::DeduceElem<C, In>>
+    requires ComplexScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+inline void atanh_branch(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    atanh_branch<S>(s.in, s.out, s.n);
 }
 
 template <RealScalar T>
@@ -731,8 +801,10 @@ inline void sqrt(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void cbrt(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void cbrt(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void cbrt(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     cbrt<S>(s.in, s.out, s.n);
@@ -795,8 +867,10 @@ inline void sign(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void ceil(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void ceil(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void ceil(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     ceil<S>(s.in, s.out, s.n);
@@ -804,8 +878,10 @@ inline void ceil(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void floor(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void floor(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void floor(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     floor<S>(s.in, s.out, s.n);
@@ -813,8 +889,10 @@ inline void floor(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void trunc(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void trunc(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void trunc(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     trunc<S>(s.in, s.out, s.n);
@@ -822,12 +900,24 @@ inline void trunc(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void round(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void round(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void round(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     round<S>(s.in, s.out, s.n);
 }
+
+void round_tie(const f64* src, f64* dst, usize n, RoundTieMode mode) noexcept;
+void round_tie(const f32* src, f32* dst, usize n, RoundTieMode mode) noexcept;
+void round_tie(const c64* src, c64* dst, usize n, RoundTieMode mode) noexcept;
+void round_tie(const c32* src, c32* dst, usize n, RoundTieMode mode) noexcept;
+
+void round_digits_tie(const f64* src, f64* dst, usize n, i32 digits, bool significant, RoundTieMode mode) noexcept;
+void round_digits_tie(const f32* src, f32* dst, usize n, i32 digits, bool significant, RoundTieMode mode) noexcept;
+void round_digits_tie(const c64* src, c64* dst, usize n, i32 digits, bool significant, RoundTieMode mode) noexcept;
+void round_digits_tie(const c32* src, c32* dst, usize n, i32 digits, bool significant, RoundTieMode mode) noexcept;
 
 template <RealScalar T>
 void mod(const T* a, const T* b, T* out, usize n) noexcept;
@@ -885,8 +975,10 @@ inline void scalar_rem(ScalarOf<S> a, const B& b, Out&& out) noexcept {
 
 template <RealScalar T>
 void deg_to_rad(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void deg_to_rad(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void deg_to_rad(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     deg_to_rad<S>(s.in, s.out, s.n);
@@ -894,8 +986,10 @@ inline void deg_to_rad(const In& in, Out&& out) noexcept {
 
 template <RealScalar T>
 void rad_to_deg(const T* in, T* out, usize n) noexcept;
+template <ComplexScalar C>
+void rad_to_deg(const C* in, C* out, usize n) noexcept;
 template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
-    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+    requires VmathScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
 inline void rad_to_deg(const In& in, Out&& out) noexcept {
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     rad_to_deg<S>(s.in, s.out, s.n);
@@ -1060,6 +1154,96 @@ template <typename T = void, typename In, typename Out, typename S = detail::Ded
     const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
     return try_acoth<S>(s.in, s.out, s.n);
 }
+
+template <RealScalar T>
+[[nodiscard]] bool try_asecd(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+[[nodiscard]] inline bool try_asecd(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    return try_asecd<S>(s.in, s.out, s.n);
+}
+
+template <RealScalar T>
+[[nodiscard]] bool try_acscd(const T* in, T* out, usize n) noexcept;
+template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>
+    requires RealScalar<S> && detail::ContiguousIn<In, S> && detail::ContiguousOut<Out, S>
+[[nodiscard]] inline bool try_acscd(const In& in, Out&& out) noexcept {
+    const auto s = detail::bind_unary<S>(in, keel::forward<Out>(out));
+    return try_acscd<S>(s.in, s.out, s.n);
+}
+
+[[nodiscard]] bool try_nthroot_f64(
+    const f64* x, usize stride_x, const f64* n, usize stride_n, f64* dst, usize len) noexcept;
+[[nodiscard]] bool try_nthroot_nd_f64(
+    const f64* x, ArrayRef<usize> dims_x,
+    const f64* n, ArrayRef<usize> dims_n,
+    f64* dst, ArrayRef<usize> out_dims) noexcept;
+
+// Real-to-complex branch promotion batch kernels
+template <RealScalar T>
+void asin_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void acos_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void acosh_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void atanh_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void asec_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void acsc_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void asech_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void acoth_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void asecd_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void acscd_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void sqrt_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void log_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void log2_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void log10_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+template <RealScalar T>
+void log1p_real_to_complex(const T* in, ComplexOf<T>* out, usize n) noexcept;
+
+#define KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(fn)                                                           \
+    template <typename T = void, typename In, typename Out, typename S = detail::DeduceElem<T, In>>       \
+        requires RealScalar<S> && detail::ContiguousIn<In, S> &&                                          \
+                 detail::ContiguousOut<Out, ComplexOf<S>>                                                 \
+    inline void fn##_real_to_complex(const In& in, Out&& out) noexcept {                                  \
+        const auto s = detail::bind_unary<S, ComplexOf<S>>(in, keel::forward<Out>(out));                  \
+        fn##_real_to_complex<S>(s.in, s.out, s.n);                                                        \
+    }                                                                                                     \
+    inline void fn##_real_to_complex_f64(const f64* in, c64* out, usize n) noexcept {                     \
+        fn##_real_to_complex<f64>(in, out, n);                                                            \
+    }                                                                                                     \
+    inline void fn##_real_to_complex_f32(const f32* in, c32* out, usize n) noexcept {                     \
+        fn##_real_to_complex<f32>(in, out, n);                                                            \
+    }
+
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(asin)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(acos)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(acosh)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(atanh)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(asec)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(acsc)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(asech)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(acoth)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(asecd)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(acscd)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(sqrt)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(log)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(log2)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(log10)
+KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS(log1p)
+
+#undef KEEL_VMATH_REAL_TO_COMPLEX_WRAPPERS
 
 // ============================================================================
 // 4. Complex Utilities & Polar / Cartesian Coordinate Transforms
@@ -1633,6 +1817,8 @@ extern template void atan<f32>(const f32*, f32*, usize) noexcept;
 extern template void atan<f64>(const f64*, f64*, usize) noexcept;
 extern template void atan<c32>(const c32*, c32*, usize) noexcept;
 extern template void atan<c64>(const c64*, c64*, usize) noexcept;
+extern template void atan_branch<c32>(const c32*, c32*, usize) noexcept;
+extern template void atan_branch<c64>(const c64*, c64*, usize) noexcept;
 extern template void atan2<f32>(const f32*, const f32*, f32*, usize) noexcept;
 extern template void atan2<f64>(const f64*, const f64*, f64*, usize) noexcept;
 extern template void hypot<f32>(const f32*, const f32*, f32*, usize) noexcept;
@@ -1642,59 +1828,111 @@ extern template void sincos<f64>(const f64*, f64*, f64*, usize) noexcept;
 
 extern template void sind<f32>(const f32*, f32*, usize) noexcept;
 extern template void sind<f64>(const f64*, f64*, usize) noexcept;
+extern template void sind<c32>(const c32*, c32*, usize) noexcept;
+extern template void sind<c64>(const c64*, c64*, usize) noexcept;
 extern template void cosd<f32>(const f32*, f32*, usize) noexcept;
 extern template void cosd<f64>(const f64*, f64*, usize) noexcept;
+extern template void cosd<c32>(const c32*, c32*, usize) noexcept;
+extern template void cosd<c64>(const c64*, c64*, usize) noexcept;
 extern template void tand<f32>(const f32*, f32*, usize) noexcept;
 extern template void tand<f64>(const f64*, f64*, usize) noexcept;
+extern template void tand<c32>(const c32*, c32*, usize) noexcept;
+extern template void tand<c64>(const c64*, c64*, usize) noexcept;
 extern template void asind<f32>(const f32*, f32*, usize) noexcept;
 extern template void asind<f64>(const f64*, f64*, usize) noexcept;
+extern template void asind<c32>(const c32*, c32*, usize) noexcept;
+extern template void asind<c64>(const c64*, c64*, usize) noexcept;
 extern template void acosd<f32>(const f32*, f32*, usize) noexcept;
 extern template void acosd<f64>(const f64*, f64*, usize) noexcept;
+extern template void acosd<c32>(const c32*, c32*, usize) noexcept;
+extern template void acosd<c64>(const c64*, c64*, usize) noexcept;
 extern template void atand<f32>(const f32*, f32*, usize) noexcept;
 extern template void atand<f64>(const f64*, f64*, usize) noexcept;
+extern template void atand<c32>(const c32*, c32*, usize) noexcept;
+extern template void atand<c64>(const c64*, c64*, usize) noexcept;
 extern template void atan2d<f32>(const f32*, const f32*, f32*, usize) noexcept;
 extern template void atan2d<f64>(const f64*, const f64*, f64*, usize) noexcept;
 extern template void sinpi<f32>(const f32*, f32*, usize) noexcept;
 extern template void sinpi<f64>(const f64*, f64*, usize) noexcept;
+extern template void sinpi<c32>(const c32*, c32*, usize) noexcept;
+extern template void sinpi<c64>(const c64*, c64*, usize) noexcept;
 extern template void cospi<f32>(const f32*, f32*, usize) noexcept;
 extern template void cospi<f64>(const f64*, f64*, usize) noexcept;
+extern template void cospi<c32>(const c32*, c32*, usize) noexcept;
+extern template void cospi<c64>(const c64*, c64*, usize) noexcept;
 
 extern template void sec<f32>(const f32*, f32*, usize) noexcept;
 extern template void sec<f64>(const f64*, f64*, usize) noexcept;
+extern template void sec<c32>(const c32*, c32*, usize) noexcept;
+extern template void sec<c64>(const c64*, c64*, usize) noexcept;
 extern template void csc<f32>(const f32*, f32*, usize) noexcept;
 extern template void csc<f64>(const f64*, f64*, usize) noexcept;
+extern template void csc<c32>(const c32*, c32*, usize) noexcept;
+extern template void csc<c64>(const c64*, c64*, usize) noexcept;
 extern template void cot<f32>(const f32*, f32*, usize) noexcept;
 extern template void cot<f64>(const f64*, f64*, usize) noexcept;
+extern template void cot<c32>(const c32*, c32*, usize) noexcept;
+extern template void cot<c64>(const c64*, c64*, usize) noexcept;
 extern template void sech<f32>(const f32*, f32*, usize) noexcept;
 extern template void sech<f64>(const f64*, f64*, usize) noexcept;
+extern template void sech<c32>(const c32*, c32*, usize) noexcept;
+extern template void sech<c64>(const c64*, c64*, usize) noexcept;
 extern template void csch<f32>(const f32*, f32*, usize) noexcept;
 extern template void csch<f64>(const f64*, f64*, usize) noexcept;
+extern template void csch<c32>(const c32*, c32*, usize) noexcept;
+extern template void csch<c64>(const c64*, c64*, usize) noexcept;
 extern template void coth<f32>(const f32*, f32*, usize) noexcept;
 extern template void coth<f64>(const f64*, f64*, usize) noexcept;
+extern template void coth<c32>(const c32*, c32*, usize) noexcept;
+extern template void coth<c64>(const c64*, c64*, usize) noexcept;
 extern template void secd<f32>(const f32*, f32*, usize) noexcept;
 extern template void secd<f64>(const f64*, f64*, usize) noexcept;
+extern template void secd<c32>(const c32*, c32*, usize) noexcept;
+extern template void secd<c64>(const c64*, c64*, usize) noexcept;
 extern template void cscd<f32>(const f32*, f32*, usize) noexcept;
 extern template void cscd<f64>(const f64*, f64*, usize) noexcept;
+extern template void cscd<c32>(const c32*, c32*, usize) noexcept;
+extern template void cscd<c64>(const c64*, c64*, usize) noexcept;
 extern template void cotd<f32>(const f32*, f32*, usize) noexcept;
 extern template void cotd<f64>(const f64*, f64*, usize) noexcept;
+extern template void cotd<c32>(const c32*, c32*, usize) noexcept;
+extern template void cotd<c64>(const c64*, c64*, usize) noexcept;
 extern template void asec<f32>(const f32*, f32*, usize) noexcept;
 extern template void asec<f64>(const f64*, f64*, usize) noexcept;
+extern template void asec<c32>(const c32*, c32*, usize) noexcept;
+extern template void asec<c64>(const c64*, c64*, usize) noexcept;
 extern template void acsc<f32>(const f32*, f32*, usize) noexcept;
 extern template void acsc<f64>(const f64*, f64*, usize) noexcept;
+extern template void acsc<c32>(const c32*, c32*, usize) noexcept;
+extern template void acsc<c64>(const c64*, c64*, usize) noexcept;
 extern template void acot<f32>(const f32*, f32*, usize) noexcept;
 extern template void acot<f64>(const f64*, f64*, usize) noexcept;
+extern template void acot<c32>(const c32*, c32*, usize) noexcept;
+extern template void acot<c64>(const c64*, c64*, usize) noexcept;
 extern template void asech<f32>(const f32*, f32*, usize) noexcept;
 extern template void asech<f64>(const f64*, f64*, usize) noexcept;
+extern template void asech<c32>(const c32*, c32*, usize) noexcept;
+extern template void asech<c64>(const c64*, c64*, usize) noexcept;
 extern template void acsch<f32>(const f32*, f32*, usize) noexcept;
 extern template void acsch<f64>(const f64*, f64*, usize) noexcept;
+extern template void acsch<c32>(const c32*, c32*, usize) noexcept;
+extern template void acsch<c64>(const c64*, c64*, usize) noexcept;
 extern template void acoth<f32>(const f32*, f32*, usize) noexcept;
 extern template void acoth<f64>(const f64*, f64*, usize) noexcept;
+extern template void acoth<c32>(const c32*, c32*, usize) noexcept;
+extern template void acoth<c64>(const c64*, c64*, usize) noexcept;
 extern template void asecd<f32>(const f32*, f32*, usize) noexcept;
 extern template void asecd<f64>(const f64*, f64*, usize) noexcept;
+extern template void asecd<c32>(const c32*, c32*, usize) noexcept;
+extern template void asecd<c64>(const c64*, c64*, usize) noexcept;
 extern template void acscd<f32>(const f32*, f32*, usize) noexcept;
 extern template void acscd<f64>(const f64*, f64*, usize) noexcept;
+extern template void acscd<c32>(const c32*, c32*, usize) noexcept;
+extern template void acscd<c64>(const c64*, c64*, usize) noexcept;
 extern template void acotd<f32>(const f32*, f32*, usize) noexcept;
 extern template void acotd<f64>(const f64*, f64*, usize) noexcept;
+extern template void acotd<c32>(const c32*, c32*, usize) noexcept;
+extern template void acotd<c64>(const c64*, c64*, usize) noexcept;
 
 extern template void sinh<f32>(const f32*, f32*, usize) noexcept;
 extern template void sinh<f64>(const f64*, f64*, usize) noexcept;
@@ -1722,6 +1960,8 @@ extern template void atanh<f32>(const f32*, f32*, usize) noexcept;
 extern template void atanh<f64>(const f64*, f64*, usize) noexcept;
 extern template void atanh<c32>(const c32*, c32*, usize) noexcept;
 extern template void atanh<c64>(const c64*, c64*, usize) noexcept;
+extern template void atanh_branch<c32>(const c32*, c32*, usize) noexcept;
+extern template void atanh_branch<c64>(const c64*, c64*, usize) noexcept;
 
 extern template void exp<f32>(const f32*, f32*, usize) noexcept;
 extern template void exp<f64>(const f64*, f64*, usize) noexcept;
@@ -1761,6 +2001,8 @@ extern template void sqrt<c32>(const c32*, c32*, usize) noexcept;
 extern template void sqrt<c64>(const c64*, c64*, usize) noexcept;
 extern template void cbrt<f32>(const f32*, f32*, usize) noexcept;
 extern template void cbrt<f64>(const f64*, f64*, usize) noexcept;
+extern template void cbrt<c32>(const c32*, c32*, usize) noexcept;
+extern template void cbrt<c64>(const c64*, c64*, usize) noexcept;
 extern template void pow<f32>(const f32*, const f32*, f32*, usize) noexcept;
 extern template void pow<f64>(const f64*, const f64*, f64*, usize) noexcept;
 extern template void pow<c32>(const c32*, const c32*, c32*, usize) noexcept;
@@ -1785,12 +2027,20 @@ extern template void sign<c32>(const c32*, c32*, usize) noexcept;
 extern template void sign<c64>(const c64*, c64*, usize) noexcept;
 extern template void ceil<f32>(const f32*, f32*, usize) noexcept;
 extern template void ceil<f64>(const f64*, f64*, usize) noexcept;
+extern template void ceil<c32>(const c32*, c32*, usize) noexcept;
+extern template void ceil<c64>(const c64*, c64*, usize) noexcept;
 extern template void floor<f32>(const f32*, f32*, usize) noexcept;
 extern template void floor<f64>(const f64*, f64*, usize) noexcept;
+extern template void floor<c32>(const c32*, c32*, usize) noexcept;
+extern template void floor<c64>(const c64*, c64*, usize) noexcept;
 extern template void trunc<f32>(const f32*, f32*, usize) noexcept;
 extern template void trunc<f64>(const f64*, f64*, usize) noexcept;
+extern template void trunc<c32>(const c32*, c32*, usize) noexcept;
+extern template void trunc<c64>(const c64*, c64*, usize) noexcept;
 extern template void round<f32>(const f32*, f32*, usize) noexcept;
 extern template void round<f64>(const f64*, f64*, usize) noexcept;
+extern template void round<c32>(const c32*, c32*, usize) noexcept;
+extern template void round<c64>(const c64*, c64*, usize) noexcept;
 
 extern template void mod<f32>(const f32*, const f32*, f32*, usize) noexcept;
 extern template void mod<f64>(const f64*, const f64*, f64*, usize) noexcept;
@@ -1807,8 +2057,12 @@ extern template void scalar_rem<f64>(f64, const f64*, f64*, usize) noexcept;
 
 extern template void deg_to_rad<f32>(const f32*, f32*, usize) noexcept;
 extern template void deg_to_rad<f64>(const f64*, f64*, usize) noexcept;
+extern template void deg_to_rad<c32>(const c32*, c32*, usize) noexcept;
+extern template void deg_to_rad<c64>(const c64*, c64*, usize) noexcept;
 extern template void rad_to_deg<f32>(const f32*, f32*, usize) noexcept;
 extern template void rad_to_deg<f64>(const f64*, f64*, usize) noexcept;
+extern template void rad_to_deg<c32>(const c32*, c32*, usize) noexcept;
+extern template void rad_to_deg<c64>(const c64*, c64*, usize) noexcept;
 extern template void wrap_to_pi<f32>(const f32*, f32*, usize) noexcept;
 extern template void wrap_to_pi<f64>(const f64*, f64*, usize) noexcept;
 extern template void wrap_to_2pi<f32>(const f32*, f32*, usize) noexcept;
@@ -1844,6 +2098,41 @@ extern template bool try_asech<f32>(const f32*, f32*, usize) noexcept;
 extern template bool try_asech<f64>(const f64*, f64*, usize) noexcept;
 extern template bool try_acoth<f32>(const f32*, f32*, usize) noexcept;
 extern template bool try_acoth<f64>(const f64*, f64*, usize) noexcept;
+extern template bool try_asecd<f32>(const f32*, f32*, usize) noexcept;
+extern template bool try_asecd<f64>(const f64*, f64*, usize) noexcept;
+extern template bool try_acscd<f32>(const f32*, f32*, usize) noexcept;
+extern template bool try_acscd<f64>(const f64*, f64*, usize) noexcept;
+
+extern template void asin_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void asin_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void acos_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void acos_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void acosh_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void acosh_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void atanh_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void atanh_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void asec_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void asec_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void acsc_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void acsc_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void asech_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void asech_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void acoth_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void acoth_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void asecd_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void asecd_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void acscd_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void acscd_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void sqrt_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void sqrt_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void log_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void log_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void log2_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void log2_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void log10_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void log10_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
+extern template void log1p_real_to_complex<f32>(const f32*, c32*, usize) noexcept;
+extern template void log1p_real_to_complex<f64>(const f64*, c64*, usize) noexcept;
 
 extern template void real<c32>(const c32*, f32*, usize) noexcept;
 extern template void real<c64>(const c64*, f64*, usize) noexcept;

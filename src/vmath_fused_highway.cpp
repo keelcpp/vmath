@@ -15,6 +15,7 @@ namespace hn = hwy::HWY_NAMESPACE;
 template <typename T, bool Divide, class VecFn, class ScalarFn>
 HWY_INLINE void FusedInnerVecLoop(const T* x, T p0, T p1, T* out, usize n,
                                   VecFn vfn, ScalarFn sfn) noexcept {
+    (void)sfn;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const auto vp0 = hn::Set(d, p0);
@@ -26,15 +27,19 @@ HWY_INLINE void FusedInnerVecLoop(const T* x, T p0, T p1, T* out, usize n,
                                   : hn::Add(hn::Mul(xv, vp0), vp1);
         hn::StoreU(vfn(d, inner), d, out + i);
     }
-    for (; i < n; ++i) {
-        const T iv = Divide ? ((x[i] - p0) / p1) : (x[i] * p0 + p1);
-        out[i] = sfn(iv);
+    if (i < n) {
+        const usize rem = n - i;
+        const auto xv = hn::LoadN(d, x + i, rem);
+        const auto inner = Divide ? hn::Div(hn::Sub(xv, vp0), vp1)
+                                  : hn::Add(hn::Mul(xv, vp0), vp1);
+        hn::StoreN(vfn(d, inner), d, out + i, rem);
     }
 }
 
 template <typename T, bool Divide, class BlockFn, class ScalarFn>
 HWY_INLINE void FusedInnerBlockLoop(const T* x, T p0, T p1, T* out, usize n,
                                     BlockFn bfn, ScalarFn sfn) noexcept {
+    (void)sfn;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const auto vp0 = hn::Set(d, p0);
@@ -46,9 +51,15 @@ HWY_INLINE void FusedInnerBlockLoop(const T* x, T p0, T p1, T* out, usize n,
                                   : hn::Add(hn::Mul(xv, vp0), vp1);
         bfn(d, inner, out + i);
     }
-    for (; i < n; ++i) {
-        const T iv = Divide ? ((x[i] - p0) / p1) : (x[i] * p0 + p1);
-        out[i] = sfn(iv);
+    if (i < n) {
+        constexpr usize kMaxLanes = 64 / sizeof(T);
+        HWY_ALIGN T tmp_out[kMaxLanes];
+        const usize rem = n - i;
+        const auto xv = hn::LoadN(d, x + i, rem);
+        const auto inner = Divide ? hn::Div(hn::Sub(xv, vp0), vp1)
+                                  : hn::Add(hn::Mul(xv, vp0), vp1);
+        bfn(d, inner, tmp_out);
+        hn::StoreN(hn::Load(d, tmp_out), d, out + i, rem);
     }
 }
 

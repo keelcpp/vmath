@@ -2173,6 +2173,240 @@ void test_num_kernels_suite() {
     }
 }
 
+void test_wave21_math_kernels_suite() {
+    // 1. Rounding tie modes + complex rounding
+    {
+        const f64 in[6] = {2.5, 3.5, -2.5, -3.5, 2.25, kNaN};
+        f64 out[6]{};
+        vmath::round_tie(in, out, 6u, RoundTieMode::FromZero);
+        CHECK(out[0] == 3.0 && out[1] == 4.0 && out[2] == -3.0 && out[3] == -4.0 && out[4] == 2.0 && is_nan(out[5]));
+        vmath::round_tie(in, out, 6u, RoundTieMode::Even);
+        CHECK(out[0] == 2.0 && out[1] == 4.0 && out[2] == -2.0 && out[3] == -4.0);
+        vmath::round_tie(in, out, 6u, RoundTieMode::ToZero);
+        CHECK(out[0] == 2.0 && out[1] == 3.0 && out[2] == -2.0 && out[3] == -3.0);
+        vmath::round_tie(in, out, 6u, RoundTieMode::PlusInf);
+        CHECK(out[0] == 3.0 && out[1] == 4.0 && out[2] == -2.0 && out[3] == -3.0);
+        vmath::round_tie(in, out, 6u, RoundTieMode::MinusInf);
+        CHECK(out[0] == 2.0 && out[1] == 3.0 && out[2] == -3.0 && out[3] == -4.0);
+
+        const f32 inf32[4] = {1.5f, 2.5f, -1.5f, -2.5f};
+        f32 out32[4]{};
+        vmath::round_tie(inf32, out32, 4u, RoundTieMode::Even);
+        CHECK(out32[0] == 2.0f && out32[1] == 2.0f && out32[2] == -2.0f && out32[3] == -2.0f);
+
+        const f64 dg_in[3] = {1.25, 1234.5, 0.0};
+        vmath::round_digits_tie(dg_in, out, 3u, 1, false, RoundTieMode::Even);
+        CHECK(out[0] == 1.2 && out[1] == 1234.5 && out[2] == 0.0);
+        vmath::round_digits_tie(dg_in, out, 3u, 2, true, RoundTieMode::FromZero);
+        CHECK(out[0] == 1.3 && out[1] == 1200.0 && out[2] == 0.0);
+        vmath::round_digits_tie(dg_in, out, 3u, -2, false, RoundTieMode::FromZero);
+        CHECK(out[1] == 1200.0);
+
+        const f32 dg32[2] = {1.25f, 1234.5f};
+        vmath::round_digits_tie(dg32, out32, 2u, 1, false, RoundTieMode::Even);
+        CHECK(near_rel_abs(out32[0], 1.2f, 1e-6f, 1e-6f));
+
+        const c64 cx_in[2] = {c64(2.5, 3.5), c64(-2.5, -3.5)};
+        c64 cx_out[2]{};
+        vmath::round_tie(cx_in, cx_out, 2u, RoundTieMode::Even);
+        CHECK(cx_out[0] == c64(2.0, 4.0) && cx_out[1] == c64(-2.0, -4.0));
+        vmath::round_digits_tie(cx_in, cx_out, 2u, 0, false, RoundTieMode::ToZero);
+        CHECK(cx_out[0] == c64(2.0, 3.0) && cx_out[1] == c64(-2.0, -3.0));
+        vmath::floor(cx_in, cx_out, 2u);
+        CHECK(cx_out[0] == c64(2.0, 3.0) && cx_out[1] == c64(-3.0, -4.0));
+        vmath::ceil(cx_in, cx_out, 2u);
+        CHECK(cx_out[0] == c64(3.0, 4.0) && cx_out[1] == c64(-2.0, -3.0));
+    }
+
+    // 2. nthroot
+    {
+        const f64 x[4] = {-27.0, 16.0, 0.0, 8.0};
+        const f64 n_ok[4] = {3.0, 4.0, 2.0, 0.0};
+        f64 dst[4]{};
+        CHECK(vmath::try_nthroot_f64(x, 1u, n_ok, 1u, dst, 4u));
+        CHECK(near_rel_abs(dst[0], -3.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(dst[1], 2.0, 1e-12, 1e-12));
+        CHECK(dst[2] == 0.0 && is_nan(dst[3]));
+
+        const f64 n_scalar = 3.0;
+        CHECK(vmath::try_nthroot_f64(x, 1u, &n_scalar, 0u, dst, 4u));
+        CHECK(near_rel_abs(dst[0], -3.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(dst[3], 2.0, 1e-12, 1e-12));
+
+        const f64 bad_n[4] = {3.0, 2.0, 2.0, 2.0};
+        const f64 bad_x[4] = {1.0, -4.0, 9.0, 16.0};
+        CHECK(!vmath::try_nthroot_f64(bad_x, 1u, bad_n, 1u, dst, 4u));
+
+        // 2D broadcast nthroot
+        const f64 bx[2] = {-8.0, 27.0};
+        const f64 bn[2] = {3.0, 3.0};
+        f64 bout[4]{};
+        const usize dx[2] = {2u, 1u}, dn[2] = {1u, 2u}, do_dims[2] = {2u, 2u};
+        CHECK(vmath::try_nthroot_nd_f64(bx, ArrayRef<usize>(dx, 2u), bn, ArrayRef<usize>(dn, 2u),
+                                        bout, ArrayRef<usize>(do_dims, 2u)));
+        CHECK(near_rel_abs(bout[0], -2.0, 1e-12, 1e-12) && near_rel_abs(bout[3], 3.0, 1e-12, 1e-12));
+    }
+
+    // 3. try_asecd, try_acscd, real_to_complex, atan_branch, atanh_branch, complex *d/recip/pi
+    {
+        const f64 deg_in[3] = {2.0, -2.0, kNaN};
+        f64 deg_out[3]{};
+        CHECK(vmath::try_asecd(deg_in, deg_out, 3u));
+        CHECK(near_rel_abs(deg_out[0], 60.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(deg_out[1], 120.0, 1e-12, 1e-12));
+        CHECK(is_nan(deg_out[2]));
+
+        const f64 csc_in[3] = {2.0, 0.0, -2.0};
+        CHECK(vmath::try_acscd(csc_in, deg_out, 3u));
+        CHECK(near_rel_abs(deg_out[0], 30.0, 1e-12, 1e-12) && is_nan(deg_out[1]));
+        CHECK(near_rel_abs(deg_out[2], -30.0, 1e-12, 1e-12));
+
+        const f64 ood[2] = {2.0, 0.5};
+        CHECK(!vmath::try_asecd(ood, deg_out, 2u));
+        CHECK(!vmath::try_acscd(ood, deg_out, 2u));
+
+        const f64 r_in[3] = {0.5, 2.0, -2.0};
+        c64 c_out[3]{};
+        vmath::asin_real_to_complex(r_in, c_out, 3u);
+        CHECK(near_rel_abs(c_out[0].re, keel::asin(0.5), 1e-12, 1e-12) && c_out[0].im == 0.0);
+        CHECK(near_rel_abs(c_out[1].re, kHalfPi, 1e-12, 1e-12) && c_out[1].im < 0.0);
+        CHECK(near_rel_abs(c_out[2].re, -kHalfPi, 1e-12, 1e-12) && c_out[2].im > 0.0);
+
+        vmath::acos_real_to_complex_f64(r_in, c_out, 3u);
+        CHECK(c_out[1].re == 0.0 && c_out[1].im > 0.0);
+        vmath::acosh_real_to_complex(r_in, c_out, 3u);
+        CHECK(c_out[1].im == 0.0 && c_out[2].im > 0.0);
+        vmath::atanh_real_to_complex(r_in, c_out, 3u);
+        CHECK(c_out[1].im > 0.0 && c_out[2].im < 0.0);
+        vmath::asec_real_to_complex(r_in, c_out, 3u);
+        vmath::acsc_real_to_complex(r_in, c_out, 3u);
+        vmath::asech_real_to_complex(r_in, c_out, 3u);
+        vmath::acoth_real_to_complex(r_in, c_out, 3u);
+        vmath::asecd_real_to_complex(r_in, c_out, 3u);
+        vmath::acscd_real_to_complex(r_in, c_out, 3u);
+        vmath::sqrt_real_to_complex(r_in, c_out, 3u);
+        CHECK(near_rel_abs(c_out[2].im, keel::sqrt(2.0), 1e-12, 1e-12));
+        vmath::log_real_to_complex(r_in, c_out, 3u);
+        CHECK(near_rel_abs(c_out[2].im, kPi, 1e-12, 1e-12));
+        vmath::log2_real_to_complex(r_in, c_out, 3u);
+        vmath::log10_real_to_complex(r_in, c_out, 3u);
+        vmath::log1p_real_to_complex(r_in, c_out, 3u);
+        CHECK(near_rel_abs(c_out[2].im, kPi, 1e-12, 1e-12));
+
+        const f32 rf_in[2] = {-4.0f, 9.0f};
+        c32 cf_out[2]{};
+        vmath::sqrt_real_to_complex_f32(rf_in, cf_out, 2u);
+        CHECK(cf_out[0].re == 0.0f && cf_out[0].im == 2.0f && cf_out[1].re == 3.0f && cf_out[1].im == 0.0f);
+
+        const c64 br_in[2] = {c64(0.0, 2.0), c64(2.0, 0.0)};
+        c64 br_out[2]{};
+        vmath::atan_branch(br_in, br_out, 2u);
+        CHECK(near_rel_abs(br_out[0].re, -kHalfPi, 1e-12, 1e-12));
+        vmath::atanh_branch(br_in, br_out, 2u);
+        CHECK(near_rel_abs(br_out[1].im, kHalfPi, 1e-12, 1e-12));
+
+        const c64 deg_cx[2] = {c64(30.0, 0.0), c64(60.0, 0.0)};
+        vmath::sind(deg_cx, br_out, 2u);
+        CHECK(near_rel_abs(br_out[0].re, 0.5, 1e-12, 1e-12));
+        vmath::cosd(deg_cx, br_out, 2u);
+        CHECK(near_rel_abs(br_out[1].re, 0.5, 1e-12, 1e-12));
+        vmath::sinpi(c_out, br_out, 2u);
+        vmath::cospi(c_out, br_out, 2u);
+        vmath::sec(deg_cx, br_out, 2u);
+        vmath::csc(deg_cx, br_out, 2u);
+        vmath::cot(deg_cx, br_out, 2u);
+        vmath::secd(deg_cx, br_out, 2u);
+        CHECK(near_rel_abs(br_out[1].re, 2.0, 1e-12, 1e-12));
+        vmath::cscd(deg_cx, br_out, 2u);
+        CHECK(near_rel_abs(br_out[0].re, 2.0, 1e-12, 1e-12));
+        vmath::cbrt(deg_cx, br_out, 2u);
+        vmath::deg_to_rad(deg_cx, br_out, 2u);
+        vmath::rad_to_deg(br_out, br_out, 2u);
+        CHECK(near_rel_abs(br_out[0].re, 30.0, 1e-12, 1e-12));
+    }
+
+    // 4. Complex grid generators
+    {
+        c64 cls[4]{};
+        vmath::linspace_c64(c64(1.0, 2.0), c64(4.0, -1.0), 4u, cls);
+        CHECK(cls[0] == c64(1.0, 2.0) && cls[3] == c64(4.0, -1.0));
+        CHECK(near_rel_abs(cls[1].re, 2.0, 1e-12, 1e-12) && near_rel_abs(cls[1].im, 1.0, 1e-12, 1e-12));
+        vmath::linspace_c64(c64(1.0, 2.0), c64(9.0, 8.0), 1u, cls);
+        CHECK(cls[0] == c64(9.0, 8.0));
+
+        c64 clg[3]{};
+        vmath::logspace_c64(c64(0.0, 0.0), c64(2.0, 0.0), 3u, clg);
+        CHECK(near_rel_abs(clg[0].re, 1.0, 1e-12, 1e-12) && near_rel_abs(clg[1].re, 10.0, 1e-12, 1e-12));
+        CHECK(near_rel_abs(clg[2].re, 100.0, 1e-12, 1e-12) && clg[2].im == 0.0);
+
+        f64 lpi[3]{};
+        vmath::logspace_pi_f64(0.0, kPi, 3u, lpi);
+        CHECK(near_rel_abs(lpi[0], 1.0, 1e-12, 1e-12) && near_rel_abs(lpi[2], kPi, 1e-12, 1e-12));
+
+        vmath::logspace_pi_c64(c64(0.0, 0.0), c64(as<f64>(kPiF), 0.0), 3u, clg, true);
+        CHECK(near_rel_abs(clg[2].re, as<f64>(kPiF), 1e-12, 1e-12));
+    }
+
+    // 5. Bitwise N-D broadcast & checked integer kernels
+    {
+        const f64 dv[3] = {0.0, 5.0, 255.0};
+        u8 uv[3]{};
+        CHECK(vmath::try_double_to_int_checked<u8>(dv, uv, 3u) == vmath::BitwiseCheckStatus::Ok);
+        CHECK(uv[0] == 0u && uv[1] == 5u && uv[2] == 255u);
+        const f64 dv_bad_int[2] = {1.0, 1.5};
+        CHECK(vmath::try_double_to_int_checked<u8>(dv_bad_int, uv, 2u) == vmath::BitwiseCheckStatus::NonIntDouble);
+        const f64 dv_oor[2] = {1.0, 256.0};
+        CHECK(vmath::try_double_to_int_checked<u8>(dv_oor, uv, 2u) == vmath::BitwiseCheckStatus::OutOfRange);
+
+        const u8 ba[2] = {0x0Fu, 0xF0u};
+        const u8 bb[2] = {0x33u, 0xCCu};
+        u8 bout[4]{};
+        const usize da[2] = {2u, 1u}, db[2] = {1u, 2u}, od[2] = {2u, 2u};
+        vmath::bit_binary_nd<u8>(vmath::BitwiseBinaryOp::And, ba, ArrayRef<usize>(da, 2u),
+                                 bb, ArrayRef<usize>(db, 2u), bout, ArrayRef<usize>(od, 2u));
+        CHECK(bout[0] == 0x03u && bout[1] == 0x30u && bout[2] == 0x0Cu && bout[3] == 0xC0u);
+
+        vmath::bit_cmp_width_n<u8>(ba, bout, 2u, 4);
+        CHECK(bout[0] == 0x00u && bout[1] == 0x0Fu);
+
+        f64 fcmp_out[3]{};
+        CHECK(vmath::try_bit_cmp_width_f64(dv, fcmp_out, 3u, 8) == vmath::BitwiseCheckStatus::Ok);
+        CHECK(fcmp_out[0] == 255.0 && fcmp_out[1] == 250.0 && fcmp_out[2] == 0.0);
+
+        const f64 sh[2] = {1.0, -2.0};
+        CHECK(vmath::bitshift_broadcast_nd<u8>(ba, ArrayRef<usize>(da, 2u), sh, ArrayRef<usize>(db, 2u),
+                                               bout, ArrayRef<usize>(od, 2u)));
+        CHECK(bout[0] == 0x1Eu && bout[1] == 0xE0u && bout[2] == 0x03u && bout[3] == 0x3Cu);
+
+        const f64 bp[2] = {1.0, 5.0};
+        CHECK(vmath::bitget_broadcast_nd<u8>(ba, ArrayRef<usize>(da, 2u), bp, ArrayRef<usize>(db, 2u),
+                                             bout, ArrayRef<usize>(od, 2u)));
+        CHECK(bout[0] == 1u && bout[1] == 0u && bout[2] == 0u && bout[3] == 1u);
+        const f64 bad_bp[1] = {9.0};
+        const usize d1[1] = {1u};
+        CHECK(!vmath::bitget_broadcast_nd<u8>(ba, ArrayRef<usize>(da, 2u), bad_bp, ArrayRef<usize>(d1, 1u),
+                                              bout, ArrayRef<usize>(da, 2u)));
+
+        const f64 bv[2] = {0.0, 1.0};
+        const usize dc[3] = {1u, 1u, 2u};
+        const usize od3[3] = {2u, 2u, 2u};
+        u8 bset_out[8]{};
+        CHECK(vmath::bitset_broadcast_nd<u8>(
+                  ba, ArrayRef<usize>(da, 2u),
+                  bp, ArrayRef<usize>(db, 2u),
+                  bv, ArrayRef<usize>(dc, 3u),
+                  bset_out, ArrayRef<usize>(od3, 3u)) == vmath::BitsetStatus::Ok);
+        CHECK(bset_out[0] == 0x0Eu && bset_out[4] == 0x0Fu && bset_out[3] == 0xE0u && bset_out[7] == 0xF0u);
+
+        const f64 bad_bv[1] = {2.0};
+        CHECK(vmath::bitset_broadcast_nd<u8>(
+                  ba, ArrayRef<usize>(da, 2u),
+                  bp, ArrayRef<usize>(db, 2u),
+                  bad_bv, ArrayRef<usize>(d1, 1u),
+                  bset_out, ArrayRef<usize>(od, 2u)) == vmath::BitsetStatus::BadBitVal);
+    }
+}
+
 } // namespace
 
 int main() {
@@ -2200,6 +2434,7 @@ int main() {
     test_vmath_fused_suite();
     test_tensor_ops_suite();
     test_num_kernels_suite();
+    test_wave21_math_kernels_suite();
 
     if (g_failed != 0) {
         eprintln("{} keel::vmath test check(s) FAILED ({} passed)", g_failed, g_passed);

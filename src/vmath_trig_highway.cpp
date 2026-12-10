@@ -483,6 +483,35 @@ bool TryAcothImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
         [](T v) { return keel::atanh(as<T>(1) / v); });
 }
 
+template <typename T>
+bool TryAsecdImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
+    return TryUnaryLoop(
+        in, out, n, aborted,
+        [](auto d, auto v) { return hn::Lt(hn::Abs(v), hn::Set(d, as<T>(1))); },
+        [](auto d, auto v) {
+            return hn::Mul(hn::Acos(d, hn::Div(hn::Set(d, as<T>(1)), v)),
+                           hn::Set(d, SimdMathConsts<T>::kRad2Deg));
+        },
+        [](T v) { return detail::in_domain_asec(v); },
+        [](T v) { return keel::acosd(as<T>(1) / v); });
+}
+
+template <typename T>
+bool TryAcscdImpl(const T* in, T* out, usize n, const Atomic<bool>& aborted) {
+    return TryUnaryLoop(
+        in, out, n, aborted,
+        [](auto d, auto v) {
+            const auto av = hn::Abs(v);
+            return hn::And(hn::Gt(av, hn::Zero(d)), hn::Lt(av, hn::Set(d, as<T>(1))));
+        },
+        [](auto d, auto v) {
+            return hn::Mul(hn::Asin(d, hn::Div(hn::Set(d, as<T>(1)), v)),
+                           hn::Set(d, SimdMathConsts<T>::kRad2Deg));
+        },
+        [](T v) { return detail::in_domain_acsc(v); },
+        [](T v) { return keel::asind(as<T>(1) / v); });
+}
+
 } // namespace HWY_NAMESPACE
 } // namespace keel::vmath
 HWY_AFTER_NAMESPACE();
@@ -779,6 +808,18 @@ bool try_acoth(const T* in, T* out, usize n) noexcept {
     return dispatch_try_trans(in, out, n, HWY_DYNAMIC_POINTER_T(TryAcothTable));
 }
 
+template <RealScalar T>
+bool try_asecd(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TryAsecdTable, TryAsecdImpl<T>);
+    return dispatch_try_trans(in, out, n, HWY_DYNAMIC_POINTER_T(TryAsecdTable));
+}
+
+template <RealScalar T>
+bool try_acscd(const T* in, T* out, usize n) noexcept {
+    HWY_EXPORT_T(TryAcscdTable, TryAcscdImpl<T>);
+    return dispatch_try_trans(in, out, n, HWY_DYNAMIC_POINTER_T(TryAcscdTable));
+}
+
 template void sin<f32>(const f32*, f32*, usize) noexcept;
 template void sin<f64>(const f64*, f64*, usize) noexcept;
 template void cos<f32>(const f32*, f32*, usize) noexcept;
@@ -866,6 +907,10 @@ template bool try_asech<f32>(const f32*, f32*, usize) noexcept;
 template bool try_asech<f64>(const f64*, f64*, usize) noexcept;
 template bool try_acoth<f32>(const f32*, f32*, usize) noexcept;
 template bool try_acoth<f64>(const f64*, f64*, usize) noexcept;
+template bool try_asecd<f32>(const f32*, f32*, usize) noexcept;
+template bool try_asecd<f64>(const f64*, f64*, usize) noexcept;
+template bool try_acscd<f32>(const f32*, f32*, usize) noexcept;
+template bool try_acscd<f64>(const f64*, f64*, usize) noexcept;
 
 } // namespace keel::vmath
 

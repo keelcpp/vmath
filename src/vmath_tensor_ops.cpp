@@ -2180,6 +2180,26 @@ void linspace_f64(f64 a, f64 b, usize n, f64* out) noexcept {
     out[n - 1u] = b;
 }
 
+void linspace_c64(c64 d1, c64 d2, usize n, c64* out) noexcept {
+    if (n == 0u || out == nullptr) return;
+    if (n == 1u) {
+        out[0] = d2;
+        return;
+    }
+    const c64 span = d2 - d1;
+    const f64 denom = as<f64>(n - 1u);
+    detail::parallel_run(
+        n, detail::kElementwiseThreshold,
+        [=](usize s, usize e) noexcept {
+            for (usize i = s; i < e; ++i) {
+                out[i] = d1 + span * (as<f64>(i) / denom);
+            }
+        },
+        detail::kCheapMaxWorkers);
+    out[0] = d1;
+    out[n - 1u] = d2;
+}
+
 void logspace_f64(f64 a, f64 b, usize n, f64* out) noexcept {
     if (n == 0u || out == nullptr) return;
     if (n == 1u) {
@@ -2191,6 +2211,43 @@ void logspace_f64(f64 a, f64 b, usize n, f64* out) noexcept {
         const f64 exponent = a + (b - a) * as<f64>(i) / n1;
         out[i] = keel::pow(10.0, exponent);
     }
+}
+
+void logspace_c64(c64 d1, c64 d2, usize n, c64* out) noexcept {
+    if (n == 0u || out == nullptr) return;
+    if (n == 1u) {
+        const f64 mag = keel::pow(10.0, d2.re);
+        const f64 ang = d2.im * kLn10;
+        f64 sa = 0.0;
+        f64 ca = 0.0;
+        keel::sincos(ang, sa, ca);
+        out[0] = c64(mag * ca, mag * sa);
+        return;
+    }
+    const c64 span = d2 - d1;
+    const f64 denom = as<f64>(n - 1u);
+    detail::parallel_run(n, detail::kTranscendentalThreshold, [=](usize s, usize e) noexcept {
+        for (usize i = s; i < e; ++i) {
+            const c64 ep = (i + 1u == n) ? d2 : ((i == 0u) ? d1 : (d1 + span * (as<f64>(i) / denom)));
+            const f64 mag = keel::pow(10.0, ep.re);
+            const f64 ang = ep.im * kLn10;
+            f64 sa = 0.0;
+            f64 ca = 0.0;
+            keel::sincos(ang, sa, ca);
+            out[i] = c64(mag * ca, mag * sa);
+        }
+    });
+}
+
+void logspace_pi_f64(f64 d1, f64 d2, usize n, f64* out, bool allow_single_pi) noexcept {
+    logspace_f64(d1, logspace_adjust_pi_endpoint(d2, allow_single_pi), n, out);
+}
+
+void logspace_pi_c64(c64 d1, c64 d2, usize n, c64* out, bool allow_single_pi) noexcept {
+    if (d2.im == 0.0) {
+        d2 = c64(logspace_adjust_pi_endpoint(d2.re, allow_single_pi), 0.0);
+    }
+    logspace_c64(d1, d2, n, out);
 }
 
 void meshgrid_2d_f64(ArrayRef<f64> x, ArrayRef<f64> y, f64* x_out, f64* y_out) noexcept {

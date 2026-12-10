@@ -517,6 +517,16 @@ bool try_acoth(const T* in, T* out, usize n) noexcept {
     return run_try_unary(in, out, n, [](T v) { return detail::in_domain_acoth(v); }, [](T v) { return keel::atanh(as<T>(1) / v); });
 }
 
+template <RealScalar T>
+bool try_asecd(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_asec(v); }, [](T v) { return keel::acosd(as<T>(1) / v); });
+}
+
+template <RealScalar T>
+bool try_acscd(const T* in, T* out, usize n) noexcept {
+    return run_try_unary(in, out, n, [](T v) { return detail::in_domain_acsc(v); }, [](T v) { return keel::asind(as<T>(1) / v); });
+}
+
 // ── 4. Complex & Polar / Cartesian ───────────────────────────────────────────
 
 template <ComplexScalar C>
@@ -1490,6 +1500,10 @@ template bool try_asech<f32>(const f32*, f32*, usize) noexcept;
 template bool try_asech<f64>(const f64*, f64*, usize) noexcept;
 template bool try_acoth<f32>(const f32*, f32*, usize) noexcept;
 template bool try_acoth<f64>(const f64*, f64*, usize) noexcept;
+template bool try_asecd<f32>(const f32*, f32*, usize) noexcept;
+template bool try_asecd<f64>(const f64*, f64*, usize) noexcept;
+template bool try_acscd<f32>(const f32*, f32*, usize) noexcept;
+template bool try_acscd<f64>(const f64*, f64*, usize) noexcept;
 
 template void real<c32>(const c32*, f32*, usize) noexcept;
 template void real<c64>(const c64*, f64*, usize) noexcept;

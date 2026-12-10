@@ -409,8 +409,19 @@ void write_nonzero_1based_f64(const f64* data, usize n, f64* out_1based) noexcep
 // 7. Spacing & Grid Generators
 // ============================================================================
 
+[[nodiscard]] inline f64 logspace_adjust_pi_endpoint(f64 b, bool allow_single_pi = false) noexcept {
+    if (b == kPi || (allow_single_pi && b == as<f64>(kPiF))) {
+        return keel::log10(b);
+    }
+    return b;
+}
+
 void linspace_f64(f64 a, f64 b, usize n, f64* out) noexcept;
+void linspace_c64(c64 d1, c64 d2, usize n, c64* out) noexcept;
 void logspace_f64(f64 a, f64 b, usize n, f64* out) noexcept;
+void logspace_c64(c64 d1, c64 d2, usize n, c64* out) noexcept;
+void logspace_pi_f64(f64 d1, f64 d2, usize n, f64* out, bool allow_single_pi = false) noexcept;
+void logspace_pi_c64(c64 d1, c64 d2, usize n, c64* out, bool allow_single_pi = false) noexcept;
 void meshgrid_2d_f64(ArrayRef<f64> x, ArrayRef<f64> y, f64* x_out, f64* y_out) noexcept;
 void meshgrid_3d_f64(ArrayRef<f64> x, ArrayRef<f64> y, ArrayRef<f64> z,
                      f64* x_out, f64* y_out, f64* z_out) noexcept;
@@ -445,5 +456,90 @@ void mask_binary_includenan_f64(const f64* a, ArrayRef<usize> dims_a,
 void mask_binary_includenan_f32(const f32* a, ArrayRef<usize> dims_a,
                                 const f32* b, ArrayRef<usize> dims_b,
                                 f32* dst, ArrayRef<usize> out_dims) noexcept;
+
+// ============================================================================
+// 9. Bitwise N-D Broadcast & Checked Integer Kernels
+// ============================================================================
+
+enum class BitwiseBinaryOp : u8 { And = 0, Or = 1, Xor = 2 };
+
+enum class BitwiseCheckStatus : u8 {
+    Ok = 0,
+    NonIntDouble = 1,
+    OutOfRange = 2,
+};
+
+enum class BitsetStatus : u8 {
+    Ok = 0,
+    BitOutOfRange = 1,
+    BadBitVal = 2,
+};
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+[[nodiscard]] BitwiseCheckStatus try_double_to_int_checked(const f64* src, IntT* dst, usize n) noexcept;
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+void bit_binary_nd(BitwiseBinaryOp op,
+                   const IntT* a, ArrayRef<usize> dims_a,
+                   const IntT* b, ArrayRef<usize> dims_b,
+                   IntT* out, ArrayRef<usize> out_dims) noexcept;
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+void bit_not_n(const IntT* src, IntT* dst, usize n) noexcept;
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+void bit_cmp_width_n(const IntT* src, IntT* dst, usize n, i32 width) noexcept;
+
+[[nodiscard]] BitwiseCheckStatus try_bit_cmp_width_f64(const f64* src, f64* dst, usize n, i32 width) noexcept;
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+[[nodiscard]] bool bitshift_broadcast_nd(const IntT* a, ArrayRef<usize> dims_a,
+                                         const f64* k, ArrayRef<usize> dims_k,
+                                         IntT* out, ArrayRef<usize> out_dims) noexcept;
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+[[nodiscard]] bool bitget_broadcast_nd(const IntT* a, ArrayRef<usize> dims_a,
+                                       const f64* bit, ArrayRef<usize> dims_bit,
+                                       IntT* out, ArrayRef<usize> out_dims) noexcept;
+
+template <typename IntT>
+    requires(IsIntegral<IntT> && !IsSame<RemoveCv<IntT>, bool>)
+[[nodiscard]] BitsetStatus bitset_broadcast_nd(const IntT* a, ArrayRef<usize> dims_a,
+                                               const f64* bit, ArrayRef<usize> dims_bit,
+                                               const f64* val, ArrayRef<usize> dims_val,
+                                               IntT* out, ArrayRef<usize> out_dims) noexcept;
+
+#define KEEL_VMATH_BITWISE_EXTERN_FOR(IntT)                                                               \
+    extern template BitwiseCheckStatus try_double_to_int_checked<IntT>(                                   \
+        const f64*, IntT*, usize) noexcept;                                                               \
+    extern template void bit_binary_nd<IntT>(                                                             \
+        BitwiseBinaryOp, const IntT*, ArrayRef<usize>, const IntT*, ArrayRef<usize>,                      \
+        IntT*, ArrayRef<usize>) noexcept;                                                                 \
+    extern template void bit_not_n<IntT>(const IntT*, IntT*, usize) noexcept;                             \
+    extern template void bit_cmp_width_n<IntT>(const IntT*, IntT*, usize, i32) noexcept;                  \
+    extern template bool bitshift_broadcast_nd<IntT>(                                                     \
+        const IntT*, ArrayRef<usize>, const f64*, ArrayRef<usize>, IntT*, ArrayRef<usize>) noexcept;      \
+    extern template bool bitget_broadcast_nd<IntT>(                                                       \
+        const IntT*, ArrayRef<usize>, const f64*, ArrayRef<usize>, IntT*, ArrayRef<usize>) noexcept;      \
+    extern template BitsetStatus bitset_broadcast_nd<IntT>(                                               \
+        const IntT*, ArrayRef<usize>, const f64*, ArrayRef<usize>, const f64*, ArrayRef<usize>,           \
+        IntT*, ArrayRef<usize>) noexcept;
+
+KEEL_VMATH_BITWISE_EXTERN_FOR(i8)
+KEEL_VMATH_BITWISE_EXTERN_FOR(i16)
+KEEL_VMATH_BITWISE_EXTERN_FOR(i32)
+KEEL_VMATH_BITWISE_EXTERN_FOR(i64)
+KEEL_VMATH_BITWISE_EXTERN_FOR(u8)
+KEEL_VMATH_BITWISE_EXTERN_FOR(u16)
+KEEL_VMATH_BITWISE_EXTERN_FOR(u32)
+KEEL_VMATH_BITWISE_EXTERN_FOR(u64)
+
+#undef KEEL_VMATH_BITWISE_EXTERN_FOR
 
 } // namespace keel::vmath
