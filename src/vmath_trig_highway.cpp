@@ -14,6 +14,7 @@ namespace hn = hwy::HWY_NAMESPACE;
 
 template <typename T, class VecFn, class ScalarFn>
 HWY_INLINE void UnaryLoop(const T* in, T* out, usize n, VecFn vfn, ScalarFn sfn) noexcept {
+    (void)sfn;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;
@@ -21,13 +22,16 @@ HWY_INLINE void UnaryLoop(const T* in, T* out, usize n, VecFn vfn, ScalarFn sfn)
         const auto v = hn::LoadU(d, in + i);
         hn::StoreU(vfn(d, v), d, out + i);
     }
-    for (; i < n; ++i) {
-        out[i] = sfn(in[i]);
+    if (i < n) {
+        const usize rem = n - i;
+        const auto v = hn::LoadN(d, in + i, rem);
+        hn::StoreN(vfn(d, v), d, out + i, rem);
     }
 }
 
 template <typename T, class BlockFn, class ScalarFn>
 HWY_INLINE void UnaryBlockLoop(const T* in, T* out, usize n, BlockFn bfn, ScalarFn sfn) noexcept {
+    (void)sfn;
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;
@@ -35,8 +39,13 @@ HWY_INLINE void UnaryBlockLoop(const T* in, T* out, usize n, BlockFn bfn, Scalar
         const auto v = hn::LoadU(d, in + i);
         bfn(d, v, out + i);
     }
-    for (; i < n; ++i) {
-        out[i] = sfn(in[i]);
+    if (i < n) {
+        constexpr usize kMaxLanes = 64 / sizeof(T);
+        HWY_ALIGN T tmp_out[kMaxLanes];
+        const usize rem = n - i;
+        const auto v = hn::LoadN(d, in + i, rem);
+        bfn(d, v, tmp_out);
+        hn::StoreN(hn::Load(d, tmp_out), d, out + i, rem);
     }
 }
 
@@ -259,18 +268,12 @@ void CscImpl(const T* in, T* out, usize n) {
 
 template <typename T>
 void CotImpl(const T* in, T* out, usize n) {
-    const hn::ScalableTag<T> d;
-    const usize lanes = hn::Lanes(d);
-    usize i = 0;
-    for (; i + lanes <= n; i += lanes) {
-        const auto v = hn::LoadU(d, in + i);
-        hn::VFromD<decltype(d)> vs, vc;
-        EvalSinCosBlock(d, v, vs, vc);
-        hn::StoreU(hn::Div(vc, vs), d, out + i);
-    }
-    for (; i < n; ++i) {
-        out[i] = keel::cos(in[i]) / keel::sin(in[i]);
-    }
+    UnaryBlockLoop(in, out, n,
+                   [](auto d, auto v, T* o) {
+                       StoreTanBlock(d, v, o);
+                       hn::StoreU(hn::Div(hn::Set(d, as<T>(1)), hn::LoadU(d, o)), d, o);
+                   },
+                   [](T v) { return as<T>(1) / keel::tan(v); });
 }
 
 template <typename T>

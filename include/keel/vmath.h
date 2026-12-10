@@ -2622,6 +2622,7 @@ void atan2_zero_num_f32(const f32* src, f32* dst, usize n) noexcept;
 void pack_complex_f64_to_c32(const f64* re, usize stride_re,
                              const f64* im, usize stride_im, c32* dst, usize n) noexcept;
 void unwrap_1d_f64(f64* data, usize n, f64 tol) noexcept;
+void unwrap_bno_f64(f64* data, usize B, usize N, usize O, f64 tol) noexcept;
 
 [[nodiscard]] f64 prod_f64(const f64* in, usize n) noexcept;
 [[nodiscard]] c64 sum_c64(const c64* in, usize n) noexcept;

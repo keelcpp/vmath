@@ -45,7 +45,7 @@ inline bool cplxpair_slice_c(const C* src, usize stride, usize len, f64 tol, C* 
         if (keel::abs(as<f64>(z.im)) > tol * keel::abs(c64(as<f64>(z.re), as<f64>(z.im)))) {
             return false;
         }
-        dst[0] = z;
+        dst[0] = C{z.re, RealOf<C>(0)};
         return true;
     }
 
@@ -57,7 +57,7 @@ inline bool cplxpair_slice_c(const C* src, usize stride, usize len, f64 tol, C* 
         const C z = src[k * stride];
         const f64 az = keel::abs(c64(as<f64>(z.re), as<f64>(z.im)));
         if (keel::abs(as<f64>(z.im)) <= tol * az) {
-            reals.push_back(z);
+            reals.push_back(C{z.re, RealOf<C>(0)});
         } else {
             cx.push_back(z);
         }
@@ -69,6 +69,9 @@ inline bool cplxpair_slice_c(const C* src, usize stride, usize len, f64 tol, C* 
     });
     keel::sort(cx.begin(), cx.end(), [](const C& a, const C& b) noexcept {
         if (a.re != b.re) return a.re < b.re;
+        const auto aa = keel::abs(a.im);
+        const auto ab = keel::abs(b.im);
+        if (aa != ab) return aa < ab;
         return a.im < b.im;
     });
 
@@ -93,13 +96,9 @@ inline bool cplxpair_slice_c(const C* src, usize stride, usize len, f64 tol, C* 
         used[i] = u8{1u};
         used[match] = u8{1u};
         const C zj = cx[match];
-        if (zi.im <= zj.im) {
-            dst[out_pos * stride] = zi;
-            dst[(out_pos + 1u) * stride] = zj;
-        } else {
-            dst[out_pos * stride] = zj;
-            dst[(out_pos + 1u) * stride] = zi;
-        }
+        const C z_pos = (zi.im >= zj.im) ? zi : zj;
+        dst[out_pos * stride] = C{z_pos.re, -z_pos.im};
+        dst[(out_pos + 1u) * stride] = z_pos;
         out_pos += 2u;
     }
     for (usize k = 0u; k < reals.size(); ++k) {
@@ -393,6 +392,35 @@ void unwrap_1d_f64(f64* data, usize n, f64 tol) noexcept {
             dp_corr += jumps * kTau;
         }
         data[i] = cur + dp_corr;
+    }
+}
+
+void unwrap_bno_f64(f64* data, usize B, usize N, usize O, f64 tol) noexcept {
+    if (data == nullptr || B == 0u || N <= 1u || O == 0u) return;
+    if (B == 1u && O == 1u) {
+        unwrap_1d_f64(data, N, tol);
+        return;
+    }
+    for (usize o = 0u; o < O; ++o) {
+        for (usize b = 0u; b < B; ++b) {
+            f64* fiber = data + o * B * N + b;
+            f64 dp_corr = 0.0;
+            f64 prev = fiber[0];
+            for (usize i = 1u; i < N; ++i) {
+                const usize idx = i * B;
+                const f64 cur = fiber[idx];
+                const f64 d = cur - prev;
+                prev = cur;
+                if (d > tol) {
+                    const f64 jumps = keel::floor((d + tol) / kTau);
+                    dp_corr -= jumps * kTau;
+                } else if (d < -tol) {
+                    const f64 jumps = keel::floor((-d + tol) / kTau);
+                    dp_corr += jumps * kTau;
+                }
+                fiber[idx] = cur + dp_corr;
+            }
+        }
     }
 }
 
