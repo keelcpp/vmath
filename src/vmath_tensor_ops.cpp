@@ -87,9 +87,19 @@ void scan_minmax_slice(const T* col, usize n, bool is_max, bool omit_nan,
                        T& out_val, f64& out_idx_1based) noexcept {
     if (!omit_nan || !IsFloatingPoint<T>) {
         T best = col[0];
+        if (elem_is_nan(best)) {
+            out_val = best;
+            out_idx_1based = 1.0;
+            return;
+        }
         usize bi = 0u;
         for (usize k = 1u; k < n; ++k) {
             const T v = col[k];
+            if (elem_is_nan(v)) {
+                best = v;
+                bi = k;
+                break;
+            }
             if (minmax_better(v, best, is_max)) {
                 best = v;
                 bi = k;
@@ -753,11 +763,18 @@ void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
                         const usize e = keel::min(n, s + kChunk);
                         T b_val = src[s];
                         usize b_idx = s;
-                        for (usize i = s + 1u; i < e; ++i) {
-                            const T v = src[i];
-                            if (minmax_better(v, b_val, is_max)) {
-                                b_val = v;
-                                b_idx = i;
+                        if (!elem_is_nan(b_val)) {
+                            for (usize i = s + 1u; i < e; ++i) {
+                                const T v = src[i];
+                                if (elem_is_nan(v)) {
+                                    b_val = v;
+                                    b_idx = i;
+                                    break;
+                                }
+                                if (minmax_better(v, b_val, is_max)) {
+                                    b_val = v;
+                                    b_idx = i;
+                                }
                             }
                         }
                         cb_ptr[c] = b_val;
@@ -767,10 +784,17 @@ void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
                 max_workers);
             T best = cb_ptr[0];
             usize bi = ci_ptr[0];
-            for (usize c = 1u; c < n_chunks; ++c) {
-                if (minmax_better(cb_ptr[c], best, is_max)) {
-                    best = cb_ptr[c];
-                    bi = ci_ptr[c];
+            if (!elem_is_nan(best)) {
+                for (usize c = 1u; c < n_chunks; ++c) {
+                    if (elem_is_nan(cb_ptr[c])) {
+                        best = cb_ptr[c];
+                        bi = ci_ptr[c];
+                        break;
+                    }
+                    if (minmax_better(cb_ptr[c], best, is_max)) {
+                        best = cb_ptr[c];
+                        bi = ci_ptr[c];
+                    }
                 }
             }
             out_val = best;
@@ -885,8 +909,9 @@ void reduce_minmax_bno(const T* src, usize b_inner, usize n_slice, usize o_outer
                     for (usize k = 1u; k < n_slice; ++k) {
                         const T* rk = src + o_base + k * b_inner;
                         for (usize i = 0u; i < len; ++i) {
+                            if (elem_is_nan(best_buf[i])) continue;
                             const T v = rk[i];
-                            if (minmax_better(v, best_buf[i], is_max)) {
+                            if (elem_is_nan(v) || minmax_better(v, best_buf[i], is_max)) {
                                 best_buf[i] = v;
                                 idx_buf[i] = k;
                             }
