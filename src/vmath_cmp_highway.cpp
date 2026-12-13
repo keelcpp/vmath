@@ -88,8 +88,8 @@ HWY_INLINE void store_mask_4x_32(D32 /*d*/, hn::Mask<D32> m0, hn::Mask<D32> m1,
         store_mask_4x_f64(d, m0, m1, m2, m3, out + i);                        \
     }
 #else
-#define KEEL_F64_VEC_BODY_VV(CMP_EXPR) (void)d; (void)N;
-#define KEEL_F64_VEC_BODY_VS(CMP_EXPR) (void)d; (void)N; (void)sv;
+#define KEEL_F64_VEC_BODY_VV(CMP_EXPR) keel::unused(d, N);
+#define KEEL_F64_VEC_BODY_VS(CMP_EXPR) keel::unused(d, N, sv);
 #endif
 
 #define KEEL_CMP_F64_LOOP(NAME, CMP_EXPR, SCALAR_OP)                          \

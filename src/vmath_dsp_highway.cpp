@@ -957,7 +957,7 @@ template <typename Res, typename ChunkFn, typename CombineFn>
         return acc;
     }
 #endif
-    (void)combine_fn;
+    keel::unused(combine_fn);
     return chunk_fn(as<usize>(0), n);
 }
 

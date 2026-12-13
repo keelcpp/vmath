@@ -319,7 +319,7 @@ void frexp_c64(const c64* src, c64* mant, f64* exp_f64, usize n) noexcept {
             exp_f64[i] = 0.0;
         } else {
             i32 ei = 0;
-            (void)keel::frexp(m, &ei);
+            keel::discard(keel::frexp(m, &ei));
             mant[i] = c64(keel::ldexp(z.re, -ei), keel::ldexp(z.im, -ei));
             exp_f64[i] = as<f64>(ei);
         }
@@ -339,7 +339,7 @@ void frexp_c32(const c32* src, c32* mant, f64* exp_f64, usize n) noexcept {
             exp_f64[i] = 0.0;
         } else {
             i32 ei = 0;
-            (void)keel::frexp(m, &ei);
+            keel::discard(keel::frexp(m, &ei));
             mant[i] = c32(keel::ldexp(z.re, -ei), keel::ldexp(z.im, -ei));
             exp_f64[i] = as<f64>(ei);
         }

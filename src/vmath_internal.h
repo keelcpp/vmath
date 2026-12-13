@@ -37,8 +37,7 @@ inline void parallel_run(usize n, usize threshold, F&& fn, u32 max_workers = 0) 
 #if defined(KEEL_VMATH_WITH_THREADS)
     keel::parallel_for(n, threshold, keel::forward<F>(fn), max_workers);
 #else
-    (void)threshold;
-    (void)max_workers;
+    keel::unused(threshold, max_workers);
     fn(as<usize>(0), n);
 #endif
 }

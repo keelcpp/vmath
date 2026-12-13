@@ -14,7 +14,7 @@ namespace hn = hwy::HWY_NAMESPACE;
 
 template <typename T, class VecFn, class ScalarFn>
 HWY_INLINE void UnaryLoopE(const T* in, T* out, usize n, VecFn vfn, ScalarFn sfn) noexcept {
-    (void)sfn;
+    keel::unused(sfn);
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;

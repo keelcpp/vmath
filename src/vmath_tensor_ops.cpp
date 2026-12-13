@@ -72,7 +72,7 @@ template <typename T>
     if constexpr (IsFloatingPoint<T>) {
         return keel::is_nan(v);
     } else {
-        (void)v;
+        keel::unused(v);
         return false;
     }
 }
@@ -460,7 +460,7 @@ f64 sum_f64_parallel(const f64* p, usize n, u32 max_workers) noexcept {
         return total;
     }
 #else
-    (void)max_workers;
+    keel::unused(max_workers);
 #endif
     return keel::vmath::sum<f64>(p, n);
 }
@@ -842,7 +842,7 @@ void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
         return;
     }
 #else
-    (void)max_workers;
+    keel::unused(max_workers);
 #endif
 
     scan_minmax_slice(src, n, is_max, use_omit, out_val, out_idx_1based);

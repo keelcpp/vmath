@@ -15,7 +15,7 @@ namespace hn = hwy::HWY_NAMESPACE;
 template <typename T, bool Divide, class VecFn, class ScalarFn>
 HWY_INLINE void FusedInnerVecLoop(const T* x, T p0, T p1, T* out, usize n,
                                   VecFn vfn, ScalarFn sfn) noexcept {
-    (void)sfn;
+    keel::unused(sfn);
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const auto vp0 = hn::Set(d, p0);
@@ -39,7 +39,7 @@ HWY_INLINE void FusedInnerVecLoop(const T* x, T p0, T p1, T* out, usize n,
 template <typename T, bool Divide, class BlockFn, class ScalarFn>
 HWY_INLINE void FusedInnerBlockLoop(const T* x, T p0, T p1, T* out, usize n,
                                     BlockFn bfn, ScalarFn sfn) noexcept {
-    (void)sfn;
+    keel::unused(sfn);
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     const auto vp0 = hn::Set(d, p0);

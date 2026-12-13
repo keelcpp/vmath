@@ -137,7 +137,7 @@ void for_each_slice_bno(const T* src, usize b_inner, usize n_slice, usize o_oute
         return;
     }
 #else
-    (void)total;
+    keel::unused(total);
 #endif
     ArenaTemp scratch = keel::get_scratch(scratch_alloc);
     run_tile_range(0u, n_tasks, scratch);

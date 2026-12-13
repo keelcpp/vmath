@@ -14,7 +14,7 @@ namespace hn = hwy::HWY_NAMESPACE;
 
 template <typename T, class VecFn, class ScalarFn>
 HWY_INLINE void UnaryLoop(const T* in, T* out, usize n, VecFn vfn, ScalarFn sfn) noexcept {
-    (void)sfn;
+    keel::unused(sfn);
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;
@@ -31,7 +31,7 @@ HWY_INLINE void UnaryLoop(const T* in, T* out, usize n, VecFn vfn, ScalarFn sfn)
 
 template <typename T, class BlockFn, class ScalarFn>
 HWY_INLINE void UnaryBlockLoop(const T* in, T* out, usize n, BlockFn bfn, ScalarFn sfn) noexcept {
-    (void)sfn;
+    keel::unused(sfn);
     const hn::ScalableTag<T> d;
     const usize lanes = hn::Lanes(d);
     usize i = 0;

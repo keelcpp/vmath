@@ -460,11 +460,11 @@ void ComplexExpm1Impl(const C* in, C* out, usize n) {
             hn::VFromD<decltype(d)> si;
             hn::VFromD<decltype(d)> ci;
             EvalSinCosBlock(d, vi, si, ci);
-            (void)ci;
+            keel::unused(ci);
             hn::VFromD<decltype(d)> sh;
             hn::VFromD<decltype(d)> ch;
             EvalSinCosBlock(d, hn::Mul(hn::Set(d, as<T>(0.5)), vi), sh, ch);
-            (void)ch;
+            keel::unused(ch);
             // exp(x)*cos(y) - 1 = expm1(x) - 2*exp(x)*sin^2(y/2)
             ore = hn::NegMulAdd(hn::Mul(hn::Set(d, as<T>(2)), er), hn::Mul(sh, sh), em1);
             oim = hn::IfThenElse(hn::Eq(vi, zero), vi, hn::Mul(er, si));
@@ -699,7 +699,7 @@ void ComplexRealImpl(const C* in, RealOf<C>* out, usize n) {
         hn::VFromD<decltype(d)> vr;
         hn::VFromD<decltype(d)> vi;
         hn::LoadInterleaved2(d, src + 2 * i, vr, vi);
-        (void)vi;
+        keel::unused(vi);
         hn::StoreU(vr, d, out + i);
     }
     for (; i < n; ++i) {
@@ -718,7 +718,7 @@ void ComplexImagImpl(const C* in, RealOf<C>* out, usize n) {
         hn::VFromD<decltype(d)> vr;
         hn::VFromD<decltype(d)> vi;
         hn::LoadInterleaved2(d, src + 2 * i, vr, vi);
-        (void)vr;
+        keel::unused(vr);
         hn::StoreU(vi, d, out + i);
     }
     for (; i < n; ++i) {
@@ -793,7 +793,7 @@ bool AllImagZeroImpl(const C* in, usize n) {
         hn::VFromD<decltype(d)> vr;
         hn::VFromD<decltype(d)> vi;
         hn::LoadInterleaved2(d, src + 2 * i, vr, vi);
-        (void)vr;
+        keel::unused(vr);
         if (!hn::AllTrue(d, hn::Eq(vi, zero))) {
             return false;
         }
