@@ -101,17 +101,26 @@ void FusedUnaryDispatch(UnaryOp op, const T* x, T p0, T p1, T* out, usize n) noe
         case UnaryOp::Sin:
             FusedInnerBlockLoop<T, Divide>(x, p0, p1, out, n,
                                            [](auto d, auto v, T* o) { StoreSinBlock(d, v, o); },
-                                           [](T v) { return keel::sin(v); });
+                                           [](T v) {
+                                               if constexpr (IsSame<T, f32>) return as<f32>(keel::sin(as<f64>(v)));
+                                               else return keel::sin(v);
+                                           });
             return;
         case UnaryOp::Cos:
             FusedInnerBlockLoop<T, Divide>(x, p0, p1, out, n,
                                            [](auto d, auto v, T* o) { StoreCosBlock(d, v, o); },
-                                           [](T v) { return keel::cos(v); });
+                                           [](T v) {
+                                               if constexpr (IsSame<T, f32>) return as<f32>(keel::cos(as<f64>(v)));
+                                               else return keel::cos(v);
+                                           });
             return;
         case UnaryOp::Tan:
             FusedInnerBlockLoop<T, Divide>(x, p0, p1, out, n,
                                            [](auto d, auto v, T* o) { StoreTanBlock(d, v, o); },
-                                           [](T v) { return keel::tan(v); });
+                                           [](T v) {
+                                               if constexpr (IsSame<T, f32>) return as<f32>(keel::tan(as<f64>(v)));
+                                               else return keel::tan(v);
+                                           });
             return;
         case UnaryOp::Asin:
             FusedInnerVecLoop<T, Divide>(x, p0, p1, out, n,

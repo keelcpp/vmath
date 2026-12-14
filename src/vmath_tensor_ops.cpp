@@ -28,9 +28,10 @@ template <ComplexScalar C>
 }
 
 template <ComplexScalar C>
-[[nodiscard]] inline bool complex_minmax_better(C v, C best, bool is_max, bool all_real) noexcept {
-    if (all_real) {
-        return is_max ? (v.re > best.re) : (v.re < best.re);
+[[nodiscard]] inline bool complex_minmax_better(C v, C best, bool is_max, bool use_real) noexcept {
+    if (use_real) {
+        if (v.re != best.re) return is_max ? (v.re > best.re) : (v.re < best.re);
+        return is_max ? (v.im > best.im) : (v.im < best.im);
     }
     return is_max ? complex_mag_angle_less(best, v)
                   : complex_mag_angle_less(v, best);
@@ -78,13 +79,27 @@ template <typename T>
 }
 
 template <typename T>
-[[nodiscard]] inline bool minmax_better(T v, T best, bool is_max) noexcept {
+[[nodiscard]] inline bool minmax_better(T v, T best, bool is_max,
+                                        MinMaxCompareMode cmp_mode = MinMaxCompareMode::Auto) noexcept {
+    if (cmp_mode == MinMaxCompareMode::Abs) {
+        if constexpr (IsFloatingPoint<T>) {
+            const T av = keel::abs(v);
+            const T ab = keel::abs(best);
+            if (av != ab) return is_max ? (av > ab) : (av < ab);
+            return is_max ? (v > best) : (v < best);
+        } else if constexpr (IsSigned<T>) {
+            const auto av = keel::unsigned_abs(v);
+            const auto ab = keel::unsigned_abs(best);
+            if (av != ab) return is_max ? (av > ab) : (av < ab);
+            return is_max ? (v > best) : (v < best);
+        }
+    }
     return is_max ? (v > best) : (v < best);
 }
 
 template <typename T>
 void scan_minmax_slice(const T* col, usize n, bool is_max, bool omit_nan,
-                       T& out_val, f64& out_idx_1based) noexcept {
+                       MinMaxCompareMode cmp_mode, T& out_val, f64& out_idx_1based) noexcept {
     if (!omit_nan || !IsFloatingPoint<T>) {
         T best = col[0];
         if (elem_is_nan(best)) {
@@ -100,7 +115,7 @@ void scan_minmax_slice(const T* col, usize n, bool is_max, bool omit_nan,
                 bi = k;
                 break;
             }
-            if (minmax_better(v, best, is_max)) {
+            if (minmax_better(v, best, is_max, cmp_mode)) {
                 best = v;
                 bi = k;
             }
@@ -115,7 +130,7 @@ void scan_minmax_slice(const T* col, usize n, bool is_max, bool omit_nan,
     for (usize k = 0u; k < n; ++k) {
         const T v = col[k];
         if (elem_is_nan(v)) continue;
-        if (first_valid == Limits<usize>::kMax || minmax_better(v, best, is_max)) {
+        if (first_valid == Limits<usize>::kMax || minmax_better(v, best, is_max, cmp_mode)) {
             best = v;
             first_valid = k;
         }
@@ -168,44 +183,45 @@ void scan_minmax_complex_strided(const C* src, usize base_off, usize stride, usi
     }
 }
 
-void cumscan_1d_f64(CumScanOp op, const f64* s, usize n, bool reverse, bool omit_nan, f64* d) noexcept {
+template <RealScalar T>
+void cumscan_1d_real(CumScanOp op, const T* s, usize n, bool reverse, bool omit_nan, T* d) noexcept {
     if (n == 0u) return;
     if (!reverse && !omit_nan) {
         if (op == CumScanOp::Sum) {
-            keel::vmath::cumsum<f64>(s, d, n);
+            keel::vmath::cumsum<T>(s, d, n);
             return;
         }
         if (op == CumScanOp::Prod) {
-            keel::vmath::cumprod<f64>(s, d, n);
+            keel::vmath::cumprod<T>(s, d, n);
             return;
         }
     }
     if (!reverse && omit_nan) {
         if (op == CumScanOp::Min) {
-            keel::vmath::cummin_nan<f64>(s, d, n);
+            keel::vmath::cummin_nan<T>(s, d, n);
             return;
         }
         if (op == CumScanOp::Max) {
-            keel::vmath::cummax_nan<f64>(s, d, n);
+            keel::vmath::cummax_nan<T>(s, d, n);
             return;
         }
     }
 
     if (op == CumScanOp::Sum) {
-        f64 acc = 0.0;
+        T acc = as<T>(0);
         for (usize k = 0u; k < n; ++k) {
             const usize idx = reverse ? (n - 1u - k) : k;
-            const f64 v = s[idx];
+            const T v = s[idx];
             if (!omit_nan || !keel::is_nan(v)) acc += v;
             d[idx] = acc;
         }
         return;
     }
     if (op == CumScanOp::Prod) {
-        f64 acc = 1.0;
+        T acc = as<T>(1);
         for (usize k = 0u; k < n; ++k) {
             const usize idx = reverse ? (n - 1u - k) : k;
-            const f64 v = s[idx];
+            const T v = s[idx];
             if (!omit_nan || !keel::is_nan(v)) acc *= v;
             d[idx] = acc;
         }
@@ -215,10 +231,10 @@ void cumscan_1d_f64(CumScanOp op, const f64* s, usize n, bool reverse, bool omit
     const bool is_max = (op == CumScanOp::Max);
     if (omit_nan) {
         bool has_valid = false;
-        f64 acc = kNaN;
+        T acc = quiet_nan_for<T>();
         for (usize k = 0u; k < n; ++k) {
             const usize idx = reverse ? (n - 1u - k) : k;
-            const f64 v = s[idx];
+            const T v = s[idx];
             if (!keel::is_nan(v)) {
                 if (!has_valid) {
                     acc = v;
@@ -233,11 +249,11 @@ void cumscan_1d_f64(CumScanOp op, const f64* s, usize n, bool reverse, bool omit
     }
 
     const usize first_idx = reverse ? (n - 1u) : 0u;
-    f64 acc = s[first_idx];
+    T acc = s[first_idx];
     d[first_idx] = acc;
     for (usize k = 1u; k < n; ++k) {
         const usize idx = reverse ? (n - 1u - k) : k;
-        const f64 v = s[idx];
+        const T v = s[idx];
         if (!keel::is_nan(acc)) {
             if (keel::is_nan(v)) {
                 acc = v;
@@ -736,7 +752,8 @@ void reduce_sum_mean_bno_u8_to_f64(const u8* src, usize b_inner, usize n_slice, 
 
 template <typename T>
 void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
-                      T& out_val, f64& out_idx_1based, u32 max_workers) noexcept {
+                      T& out_val, f64& out_idx_1based, u32 max_workers,
+                      MinMaxCompareMode cmp_mode) noexcept {
     if (n == 0u || src == nullptr) {
         out_val = quiet_nan_for<T>();
         out_idx_1based = 1.0;
@@ -771,7 +788,7 @@ void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
                                     b_idx = i;
                                     break;
                                 }
-                                if (minmax_better(v, b_val, is_max)) {
+                                if (minmax_better(v, b_val, is_max, cmp_mode)) {
                                     b_val = v;
                                     b_idx = i;
                                 }
@@ -791,7 +808,7 @@ void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
                         bi = ci_ptr[c];
                         break;
                     }
-                    if (minmax_better(cb_ptr[c], best, is_max)) {
+                    if (minmax_better(cb_ptr[c], best, is_max, cmp_mode)) {
                         best = cb_ptr[c];
                         bi = ci_ptr[c];
                     }
@@ -812,7 +829,7 @@ void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
                     for (usize i = s; i < e; ++i) {
                         const T v = src[i];
                         if (elem_is_nan(v)) continue;
-                        if (fv == Limits<usize>::kMax || minmax_better(v, b_val, is_max)) {
+                        if (fv == Limits<usize>::kMax || minmax_better(v, b_val, is_max, cmp_mode)) {
                             b_val = v;
                             fv = i;
                         }
@@ -827,7 +844,7 @@ void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
         for (usize c = 0u; c < n_chunks; ++c) {
             const usize ci = ci_ptr[c];
             if (ci == Limits<usize>::kMax) continue;
-            if (first_valid == Limits<usize>::kMax || minmax_better(cb_ptr[c], best, is_max)) {
+            if (first_valid == Limits<usize>::kMax || minmax_better(cb_ptr[c], best, is_max, cmp_mode)) {
                 best = cb_ptr[c];
                 first_valid = ci;
             }
@@ -845,13 +862,13 @@ void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
     keel::unused(max_workers);
 #endif
 
-    scan_minmax_slice(src, n, is_max, use_omit, out_val, out_idx_1based);
+    scan_minmax_slice(src, n, is_max, use_omit, cmp_mode, out_val, out_idx_1based);
 }
 
 template <typename T>
 void reduce_minmax_bno(const T* src, usize b_inner, usize n_slice, usize o_outer,
                        bool is_max, bool omit_nan, T* dst_val, f64* dst_idx_1based,
-                       u32 max_workers) noexcept {
+                       u32 max_workers, MinMaxCompareMode cmp_mode) noexcept {
     if (src == nullptr || dst_val == nullptr || b_inner == 0u || n_slice == 0u || o_outer == 0u) {
         return;
     }
@@ -859,7 +876,7 @@ void reduce_minmax_bno(const T* src, usize b_inner, usize n_slice, usize o_outer
     const bool use_omit = omit_nan && IsFloatingPoint<T>;
     if (b_inner == 1u && o_outer == 1u) {
         f64 idx_tmp = 1.0;
-        reduce_minmax_1d<T>(src, n_slice, is_max, use_omit, dst_val[0], idx_tmp, max_workers);
+        reduce_minmax_1d<T>(src, n_slice, is_max, use_omit, dst_val[0], idx_tmp, max_workers, cmp_mode);
         if (dst_idx_1based != nullptr) dst_idx_1based[0] = idx_tmp;
         return;
     }
@@ -873,7 +890,8 @@ void reduce_minmax_bno(const T* src, usize b_inner, usize n_slice, usize o_outer
             [=](usize o0, usize o1) noexcept {
                 for (usize o = o0; o < o1; ++o) {
                     f64 idx_tmp = 1.0;
-                    scan_minmax_slice(src + o * n_slice, n_slice, is_max, use_omit, dst_val[o], idx_tmp);
+                    scan_minmax_slice(src + o * n_slice, n_slice, is_max, use_omit, cmp_mode,
+                                      dst_val[o], idx_tmp);
                     if (dst_idx_1based != nullptr) dst_idx_1based[o] = idx_tmp;
                 }
             },
@@ -911,7 +929,7 @@ void reduce_minmax_bno(const T* src, usize b_inner, usize n_slice, usize o_outer
                         for (usize i = 0u; i < len; ++i) {
                             if (elem_is_nan(best_buf[i])) continue;
                             const T v = rk[i];
-                            if (elem_is_nan(v) || minmax_better(v, best_buf[i], is_max)) {
+                            if (elem_is_nan(v) || minmax_better(v, best_buf[i], is_max, cmp_mode)) {
                                 best_buf[i] = v;
                                 idx_buf[i] = k;
                             }
@@ -933,7 +951,8 @@ void reduce_minmax_bno(const T* src, usize b_inner, usize n_slice, usize o_outer
                         for (usize i = 0u; i < len; ++i) {
                             const T v = rk[i];
                             if (elem_is_nan(v)) continue;
-                            if (idx_buf[i] == Limits<usize>::kMax || minmax_better(v, best_buf[i], is_max)) {
+                            if (idx_buf[i] == Limits<usize>::kMax ||
+                                minmax_better(v, best_buf[i], is_max, cmp_mode)) {
                                 best_buf[i] = v;
                                 idx_buf[i] = k;
                             }
@@ -957,8 +976,25 @@ void reduce_minmax_bno(const T* src, usize b_inner, usize n_slice, usize o_outer
 }
 
 template <ComplexScalar C>
+[[nodiscard]] inline bool resolve_complex_use_real(const C* src, usize total, bool omit_nan,
+                                                   MinMaxCompareMode cmp_mode) noexcept {
+    if (cmp_mode == MinMaxCompareMode::Real) return true;
+    if (cmp_mode == MinMaxCompareMode::Abs) return false;
+    using R = RealOf<C>;
+    if (omit_nan) {
+        for (usize i = 0u; i < total; ++i) {
+            if (is_nan_cx(src[i])) continue;
+            if (src[i].im != as<R>(0)) return false;
+        }
+        return true;
+    }
+    return keel::vmath::all_imag_zero<C>(src, total);
+}
+
+template <ComplexScalar C>
 void reduce_minmax_complex_1d_impl(const C* src, usize n, bool is_max, bool omit_nan,
-                                   C& out_val, f64& out_idx_1based) noexcept {
+                                   C& out_val, f64& out_idx_1based,
+                                   MinMaxCompareMode cmp_mode) noexcept {
     using R = RealOf<C>;
     if (n == 0u || src == nullptr) {
         out_val = C(Limits<R>::quiet_nan(), as<R>(0));
@@ -966,48 +1002,25 @@ void reduce_minmax_complex_1d_impl(const C* src, usize n, bool is_max, bool omit
         return;
     }
 
-    bool all_real = true;
-    if (omit_nan) {
-        for (usize i = 0u; i < n; ++i) {
-            if (is_nan_cx(src[i])) continue;
-            if (src[i].im != as<R>(0)) {
-                all_real = false;
-                break;
-            }
-        }
-    } else {
-        all_real = keel::vmath::all_imag_zero<C>(src, n);
-    }
-
-    scan_minmax_complex_strided(src, 0u, 1u, n, is_max, omit_nan, all_real, out_val, out_idx_1based);
+    const bool use_real = resolve_complex_use_real(src, n, omit_nan, cmp_mode);
+    scan_minmax_complex_strided(src, 0u, 1u, n, is_max, omit_nan, use_real, out_val, out_idx_1based);
 }
 
 template <ComplexScalar C>
 void reduce_minmax_complex_bno_impl(const C* src, usize b_inner, usize n_slice, usize o_outer,
-                                    bool is_max, bool omit_nan, C* dst_val, f64* dst_idx_1based) noexcept {
-    using R = RealOf<C>;
+                                    bool is_max, bool omit_nan, C* dst_val, f64* dst_idx_1based,
+                                    MinMaxCompareMode cmp_mode) noexcept {
     if (src == nullptr || dst_val == nullptr || b_inner == 0u || n_slice == 0u || o_outer == 0u) {
         return;
     }
 
     const usize total = b_inner * n_slice * o_outer;
-    bool all_real = true;
-    if (omit_nan) {
-        for (usize i = 0u; i < total; ++i) {
-            if (is_nan_cx(src[i])) continue;
-            if (src[i].im != as<R>(0)) {
-                all_real = false;
-                break;
-            }
-        }
-    } else {
-        all_real = keel::vmath::all_imag_zero<C>(src, total);
-    }
+    const bool use_real = resolve_complex_use_real(src, total, omit_nan, cmp_mode);
 
     if (b_inner == 1u) {
         for (usize o = 0u; o < o_outer; ++o) {
             f64 idx_tmp = 1.0;
-            scan_minmax_complex_strided(src, o * n_slice, 1u, n_slice, is_max, omit_nan, all_real,
+            scan_minmax_complex_strided(src, o * n_slice, 1u, n_slice, is_max, omit_nan, use_real,
                                         dst_val[o], idx_tmp);
             if (dst_idx_1based != nullptr) dst_idx_1based[o] = idx_tmp;
         }
@@ -1019,7 +1032,7 @@ void reduce_minmax_complex_bno_impl(const C* src, usize b_inner, usize n_slice, 
         const usize o_dst = o * b_inner;
         for (usize b = 0u; b < b_inner; ++b) {
             f64 idx_tmp = 1.0;
-            scan_minmax_complex_strided(src, o_src + b, b_inner, n_slice, is_max, omit_nan, all_real,
+            scan_minmax_complex_strided(src, o_src + b, b_inner, n_slice, is_max, omit_nan, use_real,
                                         dst_val[o_dst + b], idx_tmp);
             if (dst_idx_1based != nullptr) dst_idx_1based[o_dst + b] = idx_tmp;
         }
@@ -1027,46 +1040,50 @@ void reduce_minmax_complex_bno_impl(const C* src, usize b_inner, usize n_slice, 
 }
 
 void reduce_minmax_complex_1d(const c32* src, usize n, bool is_max, bool omit_nan,
-                              c32& out_val, f64& out_idx_1based) noexcept {
-    reduce_minmax_complex_1d_impl(src, n, is_max, omit_nan, out_val, out_idx_1based);
+                              c32& out_val, f64& out_idx_1based, MinMaxCompareMode cmp_mode) noexcept {
+    reduce_minmax_complex_1d_impl(src, n, is_max, omit_nan, out_val, out_idx_1based, cmp_mode);
 }
 
 void reduce_minmax_complex_1d(const c64* src, usize n, bool is_max, bool omit_nan,
-                              c64& out_val, f64& out_idx_1based) noexcept {
-    reduce_minmax_complex_1d_impl(src, n, is_max, omit_nan, out_val, out_idx_1based);
+                              c64& out_val, f64& out_idx_1based, MinMaxCompareMode cmp_mode) noexcept {
+    reduce_minmax_complex_1d_impl(src, n, is_max, omit_nan, out_val, out_idx_1based, cmp_mode);
 }
 
 void reduce_minmax_complex_bno(const c32* src, usize b_inner, usize n_slice, usize o_outer,
-                               bool is_max, bool omit_nan, c32* dst_val, f64* dst_idx_1based) noexcept {
-    reduce_minmax_complex_bno_impl(src, b_inner, n_slice, o_outer, is_max, omit_nan, dst_val, dst_idx_1based);
+                               bool is_max, bool omit_nan, c32* dst_val, f64* dst_idx_1based,
+                               MinMaxCompareMode cmp_mode) noexcept {
+    reduce_minmax_complex_bno_impl(src, b_inner, n_slice, o_outer, is_max, omit_nan,
+                                   dst_val, dst_idx_1based, cmp_mode);
 }
 
 void reduce_minmax_complex_bno(const c64* src, usize b_inner, usize n_slice, usize o_outer,
-                               bool is_max, bool omit_nan, c64* dst_val, f64* dst_idx_1based) noexcept {
-    reduce_minmax_complex_bno_impl(src, b_inner, n_slice, o_outer, is_max, omit_nan, dst_val, dst_idx_1based);
+                               bool is_max, bool omit_nan, c64* dst_val, f64* dst_idx_1based,
+                               MinMaxCompareMode cmp_mode) noexcept {
+    reduce_minmax_complex_bno_impl(src, b_inner, n_slice, o_outer, is_max, omit_nan,
+                                   dst_val, dst_idx_1based, cmp_mode);
 }
 
-template void reduce_minmax_1d<f64>(const f64*, usize, bool, bool, f64&, f64&, u32) noexcept;
-template void reduce_minmax_1d<f32>(const f32*, usize, bool, bool, f32&, f64&, u32) noexcept;
-template void reduce_minmax_1d<i8>(const i8*, usize, bool, bool, i8&, f64&, u32) noexcept;
-template void reduce_minmax_1d<i16>(const i16*, usize, bool, bool, i16&, f64&, u32) noexcept;
-template void reduce_minmax_1d<i32>(const i32*, usize, bool, bool, i32&, f64&, u32) noexcept;
-template void reduce_minmax_1d<i64>(const i64*, usize, bool, bool, i64&, f64&, u32) noexcept;
-template void reduce_minmax_1d<u8>(const u8*, usize, bool, bool, u8&, f64&, u32) noexcept;
-template void reduce_minmax_1d<u16>(const u16*, usize, bool, bool, u16&, f64&, u32) noexcept;
-template void reduce_minmax_1d<u32>(const u32*, usize, bool, bool, u32&, f64&, u32) noexcept;
-template void reduce_minmax_1d<u64>(const u64*, usize, bool, bool, u64&, f64&, u32) noexcept;
+template void reduce_minmax_1d<f64>(const f64*, usize, bool, bool, f64&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<f32>(const f32*, usize, bool, bool, f32&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<i8>(const i8*, usize, bool, bool, i8&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<i16>(const i16*, usize, bool, bool, i16&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<i32>(const i32*, usize, bool, bool, i32&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<i64>(const i64*, usize, bool, bool, i64&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<u8>(const u8*, usize, bool, bool, u8&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<u16>(const u16*, usize, bool, bool, u16&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<u32>(const u32*, usize, bool, bool, u32&, f64&, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_1d<u64>(const u64*, usize, bool, bool, u64&, f64&, u32, MinMaxCompareMode) noexcept;
 
-template void reduce_minmax_bno<f64>(const f64*, usize, usize, usize, bool, bool, f64*, f64*, u32) noexcept;
-template void reduce_minmax_bno<f32>(const f32*, usize, usize, usize, bool, bool, f32*, f64*, u32) noexcept;
-template void reduce_minmax_bno<i8>(const i8*, usize, usize, usize, bool, bool, i8*, f64*, u32) noexcept;
-template void reduce_minmax_bno<i16>(const i16*, usize, usize, usize, bool, bool, i16*, f64*, u32) noexcept;
-template void reduce_minmax_bno<i32>(const i32*, usize, usize, usize, bool, bool, i32*, f64*, u32) noexcept;
-template void reduce_minmax_bno<i64>(const i64*, usize, usize, usize, bool, bool, i64*, f64*, u32) noexcept;
-template void reduce_minmax_bno<u8>(const u8*, usize, usize, usize, bool, bool, u8*, f64*, u32) noexcept;
-template void reduce_minmax_bno<u16>(const u16*, usize, usize, usize, bool, bool, u16*, f64*, u32) noexcept;
-template void reduce_minmax_bno<u32>(const u32*, usize, usize, usize, bool, bool, u32*, f64*, u32) noexcept;
-template void reduce_minmax_bno<u64>(const u64*, usize, usize, usize, bool, bool, u64*, f64*, u32) noexcept;
+template void reduce_minmax_bno<f64>(const f64*, usize, usize, usize, bool, bool, f64*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<f32>(const f32*, usize, usize, usize, bool, bool, f32*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<i8>(const i8*, usize, usize, usize, bool, bool, i8*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<i16>(const i16*, usize, usize, usize, bool, bool, i16*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<i32>(const i32*, usize, usize, usize, bool, bool, i32*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<i64>(const i64*, usize, usize, usize, bool, bool, i64*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<u8>(const u8*, usize, usize, usize, bool, bool, u8*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<u16>(const u16*, usize, usize, usize, bool, bool, u16*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<u32>(const u32*, usize, usize, usize, bool, bool, u32*, f64*, u32, MinMaxCompareMode) noexcept;
+template void reduce_minmax_bno<u64>(const u64*, usize, usize, usize, bool, bool, u64*, f64*, u32, MinMaxCompareMode) noexcept;
 
 // ============================================================================
 // 4. Strided B x N x O Logical Any / All Reductions
@@ -1110,7 +1127,7 @@ void reduce_any_all_bno_f64(const f64* src, usize b_inner, usize n_slice, usize 
                 const f64* row = src + o_src + k * b_inner + b0;
                 for (usize i = 0u; i < len; ++i) {
                     if (acc[i] == done_val) continue;
-                    const bool nz = (row[i] != 0.0);
+                    const bool nz = !keel::is_nan(row[i]) && (row[i] != 0.0);
                     if (is_any ? nz : !nz) {
                         acc[i] = done_val;
                         --rem;
@@ -1188,6 +1205,7 @@ void reduce_any_all_bno_cx_impl(const C* src, usize b_inner, usize n_slice, usiz
             const C* col = src + o * n_slice;
             u8 res = is_any ? u8{0} : u8{1};
             for (usize k = 0u; k < n_slice; ++k) {
+                if (is_nan_cx(col[k])) continue;
                 const bool nz = (col[k].re != as<R>(0)) || (col[k].im != as<R>(0));
                 if (is_any) {
                     if (nz) {
@@ -1225,6 +1243,7 @@ void reduce_any_all_bno_cx_impl(const C* src, usize b_inner, usize n_slice, usiz
                 const C* row = src + o_src + k * b_inner + b0;
                 for (usize i = 0u; i < len; ++i) {
                     if (acc[i] == done_val) continue;
+                    if (is_nan_cx(row[i])) continue;
                     const bool nz = (row[i].re != as<R>(0)) || (row[i].im != as<R>(0));
                     if (is_any ? nz : !nz) {
                         acc[i] = done_val;
@@ -1251,14 +1270,15 @@ void reduce_any_all_bno_c64(const c64* src, usize b_inner, usize n_slice, usize 
 // 5. Cumulative Scans & Discrete Differences
 // ============================================================================
 
-void cumscan_bno_f64(CumScanOp op, const f64* src, usize b_inner, usize n_slice, usize o_outer,
-                     bool reverse, bool omit_nan, f64* dst) noexcept {
+template <RealScalar T>
+void cumscan_bno_real(CumScanOp op, const T* src, usize b_inner, usize n_slice, usize o_outer,
+                      bool reverse, bool omit_nan, T* dst) noexcept {
     if (src == nullptr || dst == nullptr || b_inner == 0u || n_slice == 0u || o_outer == 0u) return;
 
     if (b_inner == 1u) {
         for (usize o = 0u; o < o_outer; ++o) {
             const usize base = o * n_slice;
-            cumscan_1d_f64(op, src + base, n_slice, reverse, omit_nan, dst + base);
+            cumscan_1d_real<T>(op, src + base, n_slice, reverse, omit_nan, dst + base);
         }
         return;
     }
@@ -1273,43 +1293,43 @@ void cumscan_bno_f64(CumScanOp op, const f64* src, usize b_inner, usize n_slice,
             const usize len = keel::min(kStrip, b_inner - b0);
 
             if (op == CumScanOp::Sum) {
-                f64 acc[kStrip];
-                keel::mem_zero(acc, len * sizeof(f64));
+                T acc[kStrip];
+                keel::mem_zero(acc, len * sizeof(T));
                 for (usize k = 0u; k < n_slice; ++k) {
                     const usize idx_k = reverse ? (n_slice - 1u - k) : k;
-                    const f64* r_src = src + o_base + idx_k * b_inner + b0;
-                    f64* r_dst = dst + o_base + idx_k * b_inner + b0;
+                    const T* r_src = src + o_base + idx_k * b_inner + b0;
+                    T* r_dst = dst + o_base + idx_k * b_inner + b0;
                     for (usize i = 0u; i < len; ++i) {
-                        const f64 v = r_src[i];
+                        const T v = r_src[i];
                         if (!omit_nan || !keel::is_nan(v)) acc[i] += v;
                         r_dst[i] = acc[i];
                     }
                 }
             } else if (op == CumScanOp::Prod) {
-                f64 acc[kStrip];
-                for (usize i = 0u; i < len; ++i) acc[i] = 1.0;
+                T acc[kStrip];
+                for (usize i = 0u; i < len; ++i) acc[i] = as<T>(1);
                 for (usize k = 0u; k < n_slice; ++k) {
                     const usize idx_k = reverse ? (n_slice - 1u - k) : k;
-                    const f64* r_src = src + o_base + idx_k * b_inner + b0;
-                    f64* r_dst = dst + o_base + idx_k * b_inner + b0;
+                    const T* r_src = src + o_base + idx_k * b_inner + b0;
+                    T* r_dst = dst + o_base + idx_k * b_inner + b0;
                     for (usize i = 0u; i < len; ++i) {
-                        const f64 v = r_src[i];
+                        const T v = r_src[i];
                         if (!omit_nan || !keel::is_nan(v)) acc[i] *= v;
                         r_dst[i] = acc[i];
                     }
                 }
             } else {
                 const bool is_max = (op == CumScanOp::Max);
-                f64 acc[kStrip];
+                T acc[kStrip];
                 if (omit_nan) {
                     u8 valid[kStrip]{};
-                    for (usize i = 0u; i < len; ++i) acc[i] = kNaN;
+                    for (usize i = 0u; i < len; ++i) acc[i] = quiet_nan_for<T>();
                     for (usize k = 0u; k < n_slice; ++k) {
                         const usize idx_k = reverse ? (n_slice - 1u - k) : k;
-                        const f64* r_src = src + o_base + idx_k * b_inner + b0;
-                        f64* r_dst = dst + o_base + idx_k * b_inner + b0;
+                        const T* r_src = src + o_base + idx_k * b_inner + b0;
+                        T* r_dst = dst + o_base + idx_k * b_inner + b0;
                         for (usize i = 0u; i < len; ++i) {
-                            const f64 v = r_src[i];
+                            const T v = r_src[i];
                             if (!keel::is_nan(v)) {
                                 if (valid[i] == 0u) {
                                     acc[i] = v;
@@ -1323,18 +1343,18 @@ void cumscan_bno_f64(CumScanOp op, const f64* src, usize b_inner, usize n_slice,
                     }
                 } else {
                     const usize k_first = reverse ? (n_slice - 1u) : 0u;
-                    const f64* r_first = src + o_base + k_first * b_inner + b0;
-                    f64* w_first = dst + o_base + k_first * b_inner + b0;
+                    const T* r_first = src + o_base + k_first * b_inner + b0;
+                    T* w_first = dst + o_base + k_first * b_inner + b0;
                     for (usize i = 0u; i < len; ++i) {
                         acc[i] = r_first[i];
                         w_first[i] = acc[i];
                     }
                     for (usize k = 1u; k < n_slice; ++k) {
                         const usize idx_k = reverse ? (n_slice - 1u - k) : k;
-                        const f64* r_src = src + o_base + idx_k * b_inner + b0;
-                        f64* r_dst = dst + o_base + idx_k * b_inner + b0;
+                        const T* r_src = src + o_base + idx_k * b_inner + b0;
+                        T* r_dst = dst + o_base + idx_k * b_inner + b0;
                         for (usize i = 0u; i < len; ++i) {
-                            const f64 v = r_src[i];
+                            const T v = r_src[i];
                             if (!keel::is_nan(acc[i])) {
                                 if (keel::is_nan(v)) {
                                     acc[i] = v;
@@ -1349,6 +1369,16 @@ void cumscan_bno_f64(CumScanOp op, const f64* src, usize b_inner, usize n_slice,
             }
         }
     }
+}
+
+void cumscan_bno_f32(CumScanOp op, const f32* src, usize b_inner, usize n_slice, usize o_outer,
+                     bool reverse, bool omit_nan, f32* dst) noexcept {
+    cumscan_bno_real<f32>(op, src, b_inner, n_slice, o_outer, reverse, omit_nan, dst);
+}
+
+void cumscan_bno_f64(CumScanOp op, const f64* src, usize b_inner, usize n_slice, usize o_outer,
+                     bool reverse, bool omit_nan, f64* dst) noexcept {
+    cumscan_bno_real<f64>(op, src, b_inner, n_slice, o_outer, reverse, omit_nan, dst);
 }
 
 template <ComplexScalar C>
@@ -2520,5 +2550,26 @@ bool broadcast_mixed_complex32_nd(
             return mixed_complex32_span(op, ap, t1, sa, bp, t2, sb, dst, n);
         });
 }
+
+template <typename T>
+void diff_bno(const T* src, usize b_inner, usize n_slice, usize o_outer, T* dst) noexcept {
+    if (src == nullptr || dst == nullptr || b_inner == 0u || n_slice <= 1u || o_outer == 0u) return;
+    const usize out_n = n_slice - 1u;
+    for (usize o = 0u; o < o_outer; ++o) {
+        const usize src_o = o * n_slice * b_inner;
+        const usize dst_o = o * out_n * b_inner;
+        for (usize k = 0u; k < out_n; ++k) {
+            const T* s0 = src + src_o + k * b_inner;
+            const T* s1 = s0 + b_inner;
+            T* d = dst + dst_o + k * b_inner;
+            for (usize bi = 0u; bi < b_inner; ++bi) {
+                d[bi] = s1[bi] - s0[bi];
+            }
+        }
+    }
+}
+
+template void diff_bno<f32>(const f32*, usize, usize, usize, f32*) noexcept;
+template void diff_bno<f64>(const f64*, usize, usize, usize, f64*) noexcept;
 
 } // namespace keel::vmath

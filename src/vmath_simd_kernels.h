@@ -241,17 +241,51 @@ HWY_INLINE hn::VFromD<D> TanFastVec(D d, hn::VFromD<D> v) noexcept {
     }
 }
 
+template <class D, typename ScalarFn, typename Block64Fn>
+HWY_INLINE void StoreF32ViaF64Block(D d, hn::VFromD<D> v, f32* out,
+                                    ScalarFn&& scalar_fn, Block64Fn&& block64_fn) noexcept {
+    constexpr usize kMaxLanes = 64 / sizeof(f32);
+    HWY_ALIGN f32 tmp32[kMaxLanes];
+    HWY_ALIGN f64 tmp64[kMaxLanes];
+    const usize lanes = hn::Lanes(d);
+    hn::Store(v, d, tmp32);
+    for (usize j = 0; j < lanes; ++j) {
+        tmp64[j] = as<f64>(tmp32[j]);
+    }
+    const hn::ScalableTag<f64> d64;
+    const usize lanes64 = hn::Lanes(d64);
+    usize k = 0;
+    for (; k + lanes64 <= lanes; k += lanes64) {
+        block64_fn(d64, hn::Load(d64, tmp64 + k), tmp64 + k);
+    }
+    for (; k < lanes; ++k) {
+        tmp64[k] = scalar_fn(tmp64[k]);
+    }
+    for (usize j = 0; j < lanes; ++j) {
+        out[j] = as<f32>(tmp64[j]);
+    }
+}
+
 template <class D>
 HWY_INLINE void StoreSinBlock(D d, hn::VFromD<D> v, hn::TFromD<D>* out) noexcept {
     using T = hn::TFromD<D>;
-    const auto lim = hn::Set(d, SimdMathConsts<T>::kTrigLimit);
-    if (HWY_LIKELY(hn::AllTrue(d, hn::Lt(hn::Abs(v), lim)))) {
-        hn::StoreU(hn::Sin(d, v), d, out);
+    if constexpr (IsSame<T, f32>) {
+        StoreF32ViaF64Block(
+            d, v, out,
+            [](f64 x) noexcept { return keel::sin(x); },
+            [](hn::ScalableTag<f64> d64, hn::VFromD<hn::ScalableTag<f64>> v64, f64* dst64) noexcept {
+                StoreSinBlock(d64, v64, dst64);
+            });
     } else {
-        const usize lanes = hn::Lanes(d);
-        hn::StoreU(v, d, out);
-        for (usize j = 0; j < lanes; ++j) {
-            out[j] = keel::sin(out[j]);
+        const auto lim = hn::Set(d, SimdMathConsts<T>::kTrigLimit);
+        if (HWY_LIKELY(hn::AllTrue(d, hn::Lt(hn::Abs(v), lim)))) {
+            hn::StoreU(hn::Sin(d, v), d, out);
+        } else {
+            const usize lanes = hn::Lanes(d);
+            hn::StoreU(v, d, out);
+            for (usize j = 0; j < lanes; ++j) {
+                out[j] = keel::sin(out[j]);
+            }
         }
     }
 }
@@ -259,14 +293,23 @@ HWY_INLINE void StoreSinBlock(D d, hn::VFromD<D> v, hn::TFromD<D>* out) noexcept
 template <class D>
 HWY_INLINE void StoreCosBlock(D d, hn::VFromD<D> v, hn::TFromD<D>* out) noexcept {
     using T = hn::TFromD<D>;
-    const auto lim = hn::Set(d, SimdMathConsts<T>::kTrigLimit);
-    if (HWY_LIKELY(hn::AllTrue(d, hn::Lt(hn::Abs(v), lim)))) {
-        hn::StoreU(hn::Cos(d, v), d, out);
+    if constexpr (IsSame<T, f32>) {
+        StoreF32ViaF64Block(
+            d, v, out,
+            [](f64 x) noexcept { return keel::cos(x); },
+            [](hn::ScalableTag<f64> d64, hn::VFromD<hn::ScalableTag<f64>> v64, f64* dst64) noexcept {
+                StoreCosBlock(d64, v64, dst64);
+            });
     } else {
-        const usize lanes = hn::Lanes(d);
-        hn::StoreU(v, d, out);
-        for (usize j = 0; j < lanes; ++j) {
-            out[j] = keel::cos(out[j]);
+        const auto lim = hn::Set(d, SimdMathConsts<T>::kTrigLimit);
+        if (HWY_LIKELY(hn::AllTrue(d, hn::Lt(hn::Abs(v), lim)))) {
+            hn::StoreU(hn::Cos(d, v), d, out);
+        } else {
+            const usize lanes = hn::Lanes(d);
+            hn::StoreU(v, d, out);
+            for (usize j = 0; j < lanes; ++j) {
+                out[j] = keel::cos(out[j]);
+            }
         }
     }
 }
@@ -275,26 +318,12 @@ template <class D>
 HWY_INLINE void StoreTanBlock(D d, hn::VFromD<D> v, hn::TFromD<D>* out) noexcept {
     using T = hn::TFromD<D>;
     if constexpr (IsSame<T, f32>) {
-        constexpr usize kMaxLanes = 64 / sizeof(f32);
-        HWY_ALIGN f32 tmp32[kMaxLanes];
-        HWY_ALIGN f64 tmp64[kMaxLanes];
-        const usize lanes = hn::Lanes(d);
-        hn::Store(v, d, tmp32);
-        for (usize j = 0; j < lanes; ++j) {
-            tmp64[j] = as<f64>(tmp32[j]);
-        }
-        const hn::ScalableTag<f64> d64;
-        const usize lanes64 = hn::Lanes(d64);
-        usize k = 0;
-        for (; k + lanes64 <= lanes; k += lanes64) {
-            StoreTanBlock(d64, hn::Load(d64, tmp64 + k), tmp64 + k);
-        }
-        for (; k < lanes; ++k) {
-            tmp64[k] = keel::tan(tmp64[k]);
-        }
-        for (usize j = 0; j < lanes; ++j) {
-            out[j] = as<f32>(tmp64[j]);
-        }
+        StoreF32ViaF64Block(
+            d, v, out,
+            [](f64 x) noexcept { return keel::tan(x); },
+            [](hn::ScalableTag<f64> d64, hn::VFromD<hn::ScalableTag<f64>> v64, f64* dst64) noexcept {
+                StoreTanBlock(d64, v64, dst64);
+            });
     } else {
         const auto lim = hn::Set(d, SimdMathConsts<T>::kTrigLimit);
         if (HWY_LIKELY(hn::AllTrue(d, hn::Lt(hn::Abs(v), lim)))) {

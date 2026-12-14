@@ -457,24 +457,65 @@ CoalescedBroadcast coalesce_broadcast_nd(ArrayRef<usize> dims_a,
     return cb;
 }
 
-f64 variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept {
-    if (n == 0u) return Limits<f64>::quiet_nan();
-    if (n == 1u) return 0.0;
-    const f64 mean_val = sum<f64>(p, n) / as<f64>(n);
-    const f64 ss = sum_sq_dev<f64>(p, n, mean_val);
-    const f64 denom = (norm_flag == 1) ? as<f64>(n) : as<f64>(n - 1u);
+namespace {
+
+template <RealScalar T>
+T variance_mean_two_pass_impl(const T* p, usize n, i32 norm_flag, T* out_mean) noexcept {
+    if (n == 0u) {
+        if (out_mean != nullptr) *out_mean = Limits<T>::quiet_nan();
+        return Limits<T>::quiet_nan();
+    }
+    const T mean_val = sum<T>(p, n) / as<T>(n);
+    if (out_mean != nullptr) *out_mean = mean_val;
+    if (n == 1u) return as<T>(0);
+    const T ss = sum_sq_dev<T>(p, n, mean_val);
+    const T denom = (norm_flag == 1) ? as<T>(n) : as<T>(n - 1u);
     return ss / denom;
 }
 
-f64 nan_variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept {
-    if (n == 0u) return Limits<f64>::quiet_nan();
-    const NanSumCount<f64> sc = nan_sum_count<f64>(p, n);
-    if (sc.count == 0u) return Limits<f64>::quiet_nan();
-    if (sc.count == 1u) return 0.0;
-    const f64 mean_val = sc.sum / as<f64>(sc.count);
-    const f64 ss = nan_sum_sq_dev<f64>(p, n, mean_val);
-    const f64 denom = (norm_flag == 1) ? as<f64>(sc.count) : as<f64>(sc.count - 1u);
+template <RealScalar T>
+T nan_variance_mean_two_pass_impl(const T* p, usize n, i32 norm_flag, T* out_mean) noexcept {
+    if (n == 0u) {
+        if (out_mean != nullptr) *out_mean = Limits<T>::quiet_nan();
+        return Limits<T>::quiet_nan();
+    }
+    const NanSumCount<T> sc = nan_sum_count<T>(p, n);
+    if (sc.count == 0u) {
+        if (out_mean != nullptr) *out_mean = Limits<T>::quiet_nan();
+        return Limits<T>::quiet_nan();
+    }
+    const T mean_val = sc.sum / as<T>(sc.count);
+    if (out_mean != nullptr) *out_mean = mean_val;
+    if (sc.count == 1u) return as<T>(0);
+    const T ss = nan_sum_sq_dev<T>(p, n, mean_val);
+    const T denom = (norm_flag == 1) ? as<T>(sc.count) : as<T>(sc.count - 1u);
     return ss / denom;
+}
+
+} // namespace
+
+f64 variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept {
+    return variance_mean_two_pass_impl<f64>(p, n, norm_flag, nullptr);
+}
+
+f64 nan_variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept {
+    return nan_variance_mean_two_pass_impl<f64>(p, n, norm_flag, nullptr);
+}
+
+f32 variance_mean_two_pass_f32(const f32* p, usize n, i32 norm_flag, f32* out_mean) noexcept {
+    return variance_mean_two_pass_impl<f32>(p, n, norm_flag, out_mean);
+}
+
+f64 variance_mean_two_pass_f64(const f64* p, usize n, i32 norm_flag, f64* out_mean) noexcept {
+    return variance_mean_two_pass_impl<f64>(p, n, norm_flag, out_mean);
+}
+
+f32 nan_variance_mean_two_pass_f32(const f32* p, usize n, i32 norm_flag, f32* out_mean) noexcept {
+    return nan_variance_mean_two_pass_impl<f32>(p, n, norm_flag, out_mean);
+}
+
+f64 nan_variance_mean_two_pass_f64(const f64* p, usize n, i32 norm_flag, f64* out_mean) noexcept {
+    return nan_variance_mean_two_pass_impl<f64>(p, n, norm_flag, out_mean);
 }
 
 } // namespace keel::vmath

@@ -80,14 +80,20 @@ template <typename T>
 void SinImpl(const T* in, T* out, usize n) {
     UnaryBlockLoop(in, out, n,
                    [](auto d, auto v, T* o) { StoreSinBlock(d, v, o); },
-                   [](T v) { return keel::sin(v); });
+                   [](T v) {
+                       if constexpr (IsSame<T, f32>) return as<f32>(keel::sin(as<f64>(v)));
+                       else return keel::sin(v);
+                   });
 }
 
 template <typename T>
 void CosImpl(const T* in, T* out, usize n) {
     UnaryBlockLoop(in, out, n,
                    [](auto d, auto v, T* o) { StoreCosBlock(d, v, o); },
-                   [](T v) { return keel::cos(v); });
+                   [](T v) {
+                       if constexpr (IsSame<T, f32>) return as<f32>(keel::cos(as<f64>(v)));
+                       else return keel::cos(v);
+                   });
 }
 
 template <typename T>
@@ -103,7 +109,14 @@ void SinCosImpl(const T* in, T* out_sin, T* out_cos, usize n) {
         hn::StoreU(vc, d, out_cos + i);
     }
     for (; i < n; ++i) {
-        keel::sincos(in[i], out_sin[i], out_cos[i]);
+        if constexpr (IsSame<T, f32>) {
+            f64 ss = 0.0, cc = 0.0;
+            keel::sincos(as<f64>(in[i]), ss, cc);
+            out_sin[i] = as<f32>(ss);
+            out_cos[i] = as<f32>(cc);
+        } else {
+            keel::sincos(in[i], out_sin[i], out_cos[i]);
+        }
     }
 }
 
@@ -111,7 +124,10 @@ template <typename T>
 void TanImpl(const T* in, T* out, usize n) {
     UnaryBlockLoop(in, out, n,
                    [](auto d, auto v, T* o) { StoreTanBlock(d, v, o); },
-                   [](T v) { return keel::tan(v); });
+                   [](T v) {
+                       if constexpr (IsSame<T, f32>) return as<f32>(keel::tan(as<f64>(v)));
+                       else return keel::tan(v);
+                   });
 }
 
 template <typename T>

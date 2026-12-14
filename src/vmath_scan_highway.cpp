@@ -311,20 +311,32 @@ HWY_INLINE bool AnyNonZeroBody(const T* HWY_RESTRICT p, usize n) noexcept {
     const usize lanes = hn::Lanes(d);
     const auto zero = hn::Zero(d);
 
+    auto test_vec = [&](auto v) HWY_ATTR {
+        if constexpr (IsFloatingPoint<T>) {
+            return hn::AndNot(hn::IsNaN(v), hn::Ne(v, zero));
+        } else {
+            return hn::Ne(v, zero);
+        }
+    };
+
     usize i = 0;
     for (; i + 4 * lanes <= n; i += 4 * lanes) {
-        const auto m0 = hn::Ne(hn::LoadU(d, p + i + 0 * lanes), zero);
-        const auto m1 = hn::Ne(hn::LoadU(d, p + i + 1 * lanes), zero);
-        const auto m2 = hn::Ne(hn::LoadU(d, p + i + 2 * lanes), zero);
-        const auto m3 = hn::Ne(hn::LoadU(d, p + i + 3 * lanes), zero);
+        const auto m0 = test_vec(hn::LoadU(d, p + i + 0 * lanes));
+        const auto m1 = test_vec(hn::LoadU(d, p + i + 1 * lanes));
+        const auto m2 = test_vec(hn::LoadU(d, p + i + 2 * lanes));
+        const auto m3 = test_vec(hn::LoadU(d, p + i + 3 * lanes));
         const auto m = hn::Or(hn::Or(m0, m1), hn::Or(m2, m3));
         if (!hn::AllFalse(d, m)) return true;
     }
     for (; i + lanes <= n; i += lanes) {
-        if (!hn::AllFalse(d, hn::Ne(hn::LoadU(d, p + i), zero))) return true;
+        if (!hn::AllFalse(d, test_vec(hn::LoadU(d, p + i)))) return true;
     }
     for (; i < n; ++i) {
-        if (p[i] != as<T>(0)) return true;
+        if constexpr (IsFloatingPoint<T>) {
+            if (!keel::is_nan(p[i]) && p[i] != as<T>(0)) return true;
+        } else {
+            if (p[i] != as<T>(0)) return true;
+        }
     }
     return false;
 }

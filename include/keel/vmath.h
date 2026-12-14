@@ -2305,6 +2305,10 @@ extern template bool all_nonzero<u8>(const u8*, usize) noexcept;
 }
 [[nodiscard]] f64 variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept;
 [[nodiscard]] f64 nan_variance_two_pass(const f64* p, usize n, i32 norm_flag) noexcept;
+[[nodiscard]] f32 variance_mean_two_pass_f32(const f32* p, usize n, i32 norm_flag, f32* out_mean = nullptr) noexcept;
+[[nodiscard]] f64 variance_mean_two_pass_f64(const f64* p, usize n, i32 norm_flag, f64* out_mean = nullptr) noexcept;
+[[nodiscard]] f32 nan_variance_mean_two_pass_f32(const f32* p, usize n, i32 norm_flag, f32* out_mean = nullptr) noexcept;
+[[nodiscard]] f64 nan_variance_mean_two_pass_f64(const f64* p, usize n, i32 norm_flag, f64* out_mean = nullptr) noexcept;
 
 // 1-D histogram edge uniformity check & binning (last bin right-closed)
 [[nodiscard]] bool edges_are_uniform(const f64* edges, usize n_edges, f64& out_step) noexcept;

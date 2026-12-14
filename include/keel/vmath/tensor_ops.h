@@ -241,45 +241,53 @@ inline void reduce_bno_op(const SrcT* src, usize b_inner, usize n_slice, usize o
 // 3. Min / Max Reductions with 1-Based Indices
 // ============================================================================
 
+enum class MinMaxCompareMode : u8 { Auto = 0, Real = 1, Abs = 2 };
+
 template <typename T>
 void reduce_minmax_1d(const T* src, usize n, bool is_max, bool omit_nan,
-                      T& out_val, f64& out_idx_1based, u32 max_workers = 6u) noexcept;
+                      T& out_val, f64& out_idx_1based, u32 max_workers = 6u,
+                      MinMaxCompareMode cmp_mode = MinMaxCompareMode::Auto) noexcept;
 
 template <typename T>
 void reduce_minmax_bno(const T* src, usize b_inner, usize n_slice, usize o_outer,
                        bool is_max, bool omit_nan, T* dst_val, f64* dst_idx_1based,
-                       u32 max_workers = 6u) noexcept;
+                       u32 max_workers = 6u,
+                       MinMaxCompareMode cmp_mode = MinMaxCompareMode::Auto) noexcept;
 
-extern template void reduce_minmax_1d<f64>(const f64*, usize, bool, bool, f64&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<f32>(const f32*, usize, bool, bool, f32&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<i8>(const i8*, usize, bool, bool, i8&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<i16>(const i16*, usize, bool, bool, i16&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<i32>(const i32*, usize, bool, bool, i32&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<i64>(const i64*, usize, bool, bool, i64&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<u8>(const u8*, usize, bool, bool, u8&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<u16>(const u16*, usize, bool, bool, u16&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<u32>(const u32*, usize, bool, bool, u32&, f64&, u32) noexcept;
-extern template void reduce_minmax_1d<u64>(const u64*, usize, bool, bool, u64&, f64&, u32) noexcept;
+extern template void reduce_minmax_1d<f64>(const f64*, usize, bool, bool, f64&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<f32>(const f32*, usize, bool, bool, f32&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<i8>(const i8*, usize, bool, bool, i8&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<i16>(const i16*, usize, bool, bool, i16&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<i32>(const i32*, usize, bool, bool, i32&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<i64>(const i64*, usize, bool, bool, i64&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<u8>(const u8*, usize, bool, bool, u8&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<u16>(const u16*, usize, bool, bool, u16&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<u32>(const u32*, usize, bool, bool, u32&, f64&, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_1d<u64>(const u64*, usize, bool, bool, u64&, f64&, u32, MinMaxCompareMode) noexcept;
 
-extern template void reduce_minmax_bno<f64>(const f64*, usize, usize, usize, bool, bool, f64*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<f32>(const f32*, usize, usize, usize, bool, bool, f32*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<i8>(const i8*, usize, usize, usize, bool, bool, i8*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<i16>(const i16*, usize, usize, usize, bool, bool, i16*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<i32>(const i32*, usize, usize, usize, bool, bool, i32*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<i64>(const i64*, usize, usize, usize, bool, bool, i64*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<u8>(const u8*, usize, usize, usize, bool, bool, u8*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<u16>(const u16*, usize, usize, usize, bool, bool, u16*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<u32>(const u32*, usize, usize, usize, bool, bool, u32*, f64*, u32) noexcept;
-extern template void reduce_minmax_bno<u64>(const u64*, usize, usize, usize, bool, bool, u64*, f64*, u32) noexcept;
+extern template void reduce_minmax_bno<f64>(const f64*, usize, usize, usize, bool, bool, f64*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<f32>(const f32*, usize, usize, usize, bool, bool, f32*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<i8>(const i8*, usize, usize, usize, bool, bool, i8*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<i16>(const i16*, usize, usize, usize, bool, bool, i16*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<i32>(const i32*, usize, usize, usize, bool, bool, i32*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<i64>(const i64*, usize, usize, usize, bool, bool, i64*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<u8>(const u8*, usize, usize, usize, bool, bool, u8*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<u16>(const u16*, usize, usize, usize, bool, bool, u16*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<u32>(const u32*, usize, usize, usize, bool, bool, u32*, f64*, u32, MinMaxCompareMode) noexcept;
+extern template void reduce_minmax_bno<u64>(const u64*, usize, usize, usize, bool, bool, u64*, f64*, u32, MinMaxCompareMode) noexcept;
 
 void reduce_minmax_complex_1d(const c32* src, usize n, bool is_max, bool omit_nan,
-                              c32& out_val, f64& out_idx_1based) noexcept;
+                              c32& out_val, f64& out_idx_1based,
+                              MinMaxCompareMode cmp_mode = MinMaxCompareMode::Auto) noexcept;
 void reduce_minmax_complex_1d(const c64* src, usize n, bool is_max, bool omit_nan,
-                              c64& out_val, f64& out_idx_1based) noexcept;
+                              c64& out_val, f64& out_idx_1based,
+                              MinMaxCompareMode cmp_mode = MinMaxCompareMode::Auto) noexcept;
 void reduce_minmax_complex_bno(const c32* src, usize b_inner, usize n_slice, usize o_outer,
-                               bool is_max, bool omit_nan, c32* dst_val, f64* dst_idx_1based) noexcept;
+                               bool is_max, bool omit_nan, c32* dst_val, f64* dst_idx_1based,
+                               MinMaxCompareMode cmp_mode = MinMaxCompareMode::Auto) noexcept;
 void reduce_minmax_complex_bno(const c64* src, usize b_inner, usize n_slice, usize o_outer,
-                               bool is_max, bool omit_nan, c64* dst_val, f64* dst_idx_1based) noexcept;
+                               bool is_max, bool omit_nan, c64* dst_val, f64* dst_idx_1based,
+                               MinMaxCompareMode cmp_mode = MinMaxCompareMode::Auto) noexcept;
 
 // ============================================================================
 // 4. Strided B x N x O Logical Any / All Reductions
@@ -300,6 +308,8 @@ void reduce_any_all_bno_c64(const c64* src, usize b_inner, usize n_slice, usize 
 
 enum class CumScanOp : u8 { Sum = 0, Prod = 1, Min = 2, Max = 3 };
 
+void cumscan_bno_f32(CumScanOp op, const f32* src, usize b_inner, usize n_slice, usize o_outer,
+                     bool reverse, bool omit_nan, f32* dst) noexcept;
 void cumscan_bno_f64(CumScanOp op, const f64* src, usize b_inner, usize n_slice, usize o_outer,
                      bool reverse, bool omit_nan, f64* dst) noexcept;
 void cumscan_bno_c32(CumScanOp op, const c32* src, usize b_inner, usize n_slice, usize o_outer,
@@ -541,5 +551,11 @@ KEEL_VMATH_BITWISE_EXTERN_FOR(u32)
 KEEL_VMATH_BITWISE_EXTERN_FOR(u64)
 
 #undef KEEL_VMATH_BITWISE_EXTERN_FOR
+
+template <typename T>
+void diff_bno(const T* src, usize b_inner, usize n_slice, usize o_outer, T* dst) noexcept;
+
+extern template void diff_bno<f32>(const f32*, usize, usize, usize, f32*) noexcept;
+extern template void diff_bno<f64>(const f64*, usize, usize, usize, f64*) noexcept;
 
 } // namespace keel::vmath

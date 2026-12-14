@@ -77,17 +77,26 @@ bool try_fused_portable_impl(UnaryOp op, const T* x, T p0, T p1, T* out, usize n
 
 template <RealScalar T>
 void sin(const T* in, T* out, usize n) noexcept {
-    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::sin(v); });
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) {
+        if constexpr (IsSame<T, f32>) return as<f32>(keel::sin(as<f64>(v)));
+        else return keel::sin(v);
+    });
 }
 
 template <RealScalar T>
 void cos(const T* in, T* out, usize n) noexcept {
-    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::cos(v); });
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) {
+        if constexpr (IsSame<T, f32>) return as<f32>(keel::cos(as<f64>(v)));
+        else return keel::cos(v);
+    });
 }
 
 template <RealScalar T>
 void tan(const T* in, T* out, usize n) noexcept {
-    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) { return keel::tan(v); });
+    run_unary(in, out, n, detail::kTranscendentalThreshold, [](T v) {
+        if constexpr (IsSame<T, f32>) return as<f32>(keel::tan(as<f64>(v)));
+        else return keel::tan(v);
+    });
 }
 
 template <RealScalar T>
@@ -1249,7 +1258,11 @@ template <typename T>
     requires(IsSame<T, f32> || IsSame<T, f64> || IsSame<T, u8>)
 bool any_nonzero(const T* in, usize n) noexcept {
     for (usize i = 0; i < n; ++i) {
-        if (in[i] != as<T>(0)) return true;
+        if constexpr (IsFloatingPoint<T>) {
+            if (!keel::is_nan(in[i]) && in[i] != as<T>(0)) return true;
+        } else {
+            if (in[i] != as<T>(0)) return true;
+        }
     }
     return false;
 }
