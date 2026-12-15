@@ -147,9 +147,20 @@ void for_each_slice_bno(const T* src, usize b_inner, usize n_slice, usize o_oute
 // 2. Sum & Mean Reductions (1-D and Strided B x N x O)
 // ============================================================================
 
+struct SumCount64 {
+    f64 sum;
+    usize count;
+};
+
 [[nodiscard]] f64 sum_f32_as_f64(const f32* p, usize n) noexcept;
 [[nodiscard]] f64 sum_f32_as_f64(const f32* p, usize n, bool omit_nan) noexcept;
+[[nodiscard]] f64 sum_f32_as_f64_parallel(const f32* p, usize n, bool omit_nan = false,
+                                          u32 max_workers = 6u) noexcept;
 [[nodiscard]] f64 sum_f64_parallel(const f64* p, usize n, u32 max_workers = 6u) noexcept;
+[[nodiscard]] SumCount64 nan_sum_count_f64_parallel(const f64* p, usize n,
+                                                    u32 max_workers = 6u) noexcept;
+[[nodiscard]] SumCount64 nan_sum_count_f32_as_f64_parallel(const f32* p, usize n,
+                                                           u32 max_workers = 6u) noexcept;
 
 void reduce_sum_mean_bno_f64(const f64* src, usize b_inner, usize n_slice, usize o_outer,
                              bool is_mean, bool omit_nan, f64* dst, u32 max_workers = 6u) noexcept;

@@ -481,6 +481,287 @@ f64 sum_f64_parallel(const f64* p, usize n, u32 max_workers) noexcept {
     return keel::vmath::sum<f64>(p, n);
 }
 
+f64 sum_f32_as_f64_parallel(const f32* p, usize n, bool omit_nan, u32 max_workers) noexcept {
+    if (n == 0u || p == nullptr) return 0.0;
+#if defined(KEEL_VMATH_WITH_THREADS)
+    if (n >= 262144u && max_workers != 1u) {
+        constexpr usize kChunk = 65536u;
+        const usize n_chunks = (n + kChunk - 1u) / kChunk;
+        ArenaTemp scratch = keel::get_scratch();
+        MutArrayRef<f64> partials = scratch.alloc_slice<f64>(n_chunks, kCacheLineSize);
+        f64* p_out = partials.data();
+        keel::parallel_for(n_chunks, usize{2},
+            [=](usize c0, usize c1) noexcept {
+                for (usize c = c0; c < c1; ++c) {
+                    const usize s = c * kChunk;
+                    const usize len = keel::min(kChunk, n - s);
+                    p_out[c] = sum_f32_as_f64(p + s, len, omit_nan);
+                }
+            },
+            max_workers);
+        f64 total = 0.0;
+        for (usize c = 0u; c < n_chunks; ++c) {
+            total += p_out[c];
+        }
+        return total;
+    }
+#else
+    keel::unused(max_workers);
+#endif
+    return sum_f32_as_f64(p, n, omit_nan);
+}
+
+SumCount64 nan_sum_count_f64_parallel(const f64* p, usize n, u32 max_workers) noexcept {
+    if (n == 0u || p == nullptr) return SumCount64{0.0, 0u};
+#if defined(KEEL_VMATH_WITH_THREADS)
+    if (n >= 262144u && max_workers != 1u) {
+        constexpr usize kChunk = 65536u;
+        const usize n_chunks = (n + kChunk - 1u) / kChunk;
+        ArenaTemp scratch = keel::get_scratch();
+        MutArrayRef<f64> p_sums = scratch.alloc_slice<f64>(n_chunks, kCacheLineSize);
+        MutArrayRef<usize> p_cnts = scratch.alloc_slice<usize>(n_chunks, kCacheLineSize);
+        f64* ps = p_sums.data();
+        usize* pc = p_cnts.data();
+        keel::parallel_for(n_chunks, usize{2},
+            [=](usize c0, usize c1) noexcept {
+                for (usize c = c0; c < c1; ++c) {
+                    const usize s = c * kChunk;
+                    const usize len = keel::min(kChunk, n - s);
+                    const NanSumCount<f64> sc = keel::vmath::nan_sum_count<f64>(p + s, len);
+                    ps[c] = sc.sum;
+                    pc[c] = sc.count;
+                }
+            },
+            max_workers);
+        SumCount64 total{0.0, 0u};
+        for (usize c = 0u; c < n_chunks; ++c) {
+            total.sum += ps[c];
+            total.count += pc[c];
+        }
+        return total;
+    }
+#else
+    keel::unused(max_workers);
+#endif
+    const NanSumCount<f64> sc = keel::vmath::nan_sum_count<f64>(p, n);
+    return SumCount64{sc.sum, sc.count};
+}
+
+SumCount64 nan_sum_count_f32_as_f64_parallel(const f32* p, usize n, u32 max_workers) noexcept {
+    if (n == 0u || p == nullptr) return SumCount64{0.0, 0u};
+    auto scan_chunk = [](const f32* cp, usize len) noexcept -> SumCount64 {
+        f64 a0 = 0.0;
+        f64 a1 = 0.0;
+        usize c0 = 0u;
+        usize c1 = 0u;
+        usize i = 0u;
+        for (; i + 1u < len; i += 2u) {
+            const f32 x0 = cp[i + 0u];
+            const f32 x1 = cp[i + 1u];
+            if (!keel::is_nan(x0)) { a0 += as<f64>(x0); ++c0; }
+            if (!keel::is_nan(x1)) { a1 += as<f64>(x1); ++c1; }
+        }
+        f64 acc = a0 + a1;
+        usize cnt = c0 + c1;
+        if (i < len && !keel::is_nan(cp[i])) {
+            acc += as<f64>(cp[i]);
+            ++cnt;
+        }
+        return SumCount64{acc, cnt};
+    };
+#if defined(KEEL_VMATH_WITH_THREADS)
+    if (n >= 262144u && max_workers != 1u) {
+        constexpr usize kChunk = 65536u;
+        const usize n_chunks = (n + kChunk - 1u) / kChunk;
+        ArenaTemp scratch = keel::get_scratch();
+        MutArrayRef<f64> p_sums = scratch.alloc_slice<f64>(n_chunks, kCacheLineSize);
+        MutArrayRef<usize> p_cnts = scratch.alloc_slice<usize>(n_chunks, kCacheLineSize);
+        f64* ps = p_sums.data();
+        usize* pc = p_cnts.data();
+        keel::parallel_for(n_chunks, usize{2},
+            [=](usize c0, usize c1) noexcept {
+                for (usize c = c0; c < c1; ++c) {
+                    const usize s = c * kChunk;
+                    const usize len = keel::min(kChunk, n - s);
+                    const SumCount64 sc = scan_chunk(p + s, len);
+                    ps[c] = sc.sum;
+                    pc[c] = sc.count;
+                }
+            },
+            max_workers);
+        SumCount64 total{0.0, 0u};
+        for (usize c = 0u; c < n_chunks; ++c) {
+            total.sum += ps[c];
+            total.count += pc[c];
+        }
+        return total;
+    }
+#else
+    keel::unused(max_workers);
+#endif
+    return scan_chunk(p, n);
+}
+
+template <typename SrcT>
+void reduce_sum_mean_bno_inner_gt1(const SrcT* src, usize b_inner, usize n_slice, usize o_outer,
+                                   bool is_mean, bool omit_nan, f64* dst, u32 max_workers) noexcept {
+    const usize total = b_inner * n_slice * o_outer;
+    const f64 denom = is_mean ? as<f64>(n_slice) : 1.0;
+
+    constexpr usize kStrip = 128u;
+    const usize n_strips = (b_inner + kStrip - 1u) / kStrip;
+    const usize n_tasks = o_outer * n_strips;
+
+#if defined(KEEL_VMATH_WITH_THREADS)
+    if (total >= 262144u && n_tasks < 8u && n_slice >= 8192u && max_workers != 1u
+        && b_inner <= 1024u && o_outer * b_inner <= 4096u) {
+        const usize n_kchunks = keel::min<usize>(usize{64}, (n_slice + usize{4095}) / usize{4096});
+        const usize b_stride = (b_inner + usize{7}) & ~usize{7};
+        const usize total_chunks = o_outer * n_kchunks;
+        ArenaTemp scratch = keel::get_scratch();
+        MutArrayRef<f64> part_sum = scratch.alloc_slice<f64>(total_chunks * b_stride, kCacheLineSize);
+        f64* ps = part_sum.data();
+        usize* pc = nullptr;
+        MutArrayRef<usize> part_cnt;
+        if (omit_nan && is_mean) {
+            part_cnt = scratch.alloc_slice<usize>(total_chunks * b_stride, kCacheLineSize);
+            pc = part_cnt.data();
+        }
+        const usize chunk_len = (n_slice + n_kchunks - 1u) / n_kchunks;
+
+        keel::parallel_for(total_chunks, usize{1},
+            [=](usize t0, usize t1) noexcept {
+                for (usize t = t0; t < t1; ++t) {
+                    const usize o = t / n_kchunks;
+                    const usize c = t % n_kchunks;
+                    const usize k0 = c * chunk_len;
+                    const usize k1 = keel::min(n_slice, k0 + chunk_len);
+                    f64* __restrict p_dst = ps + t * b_stride;
+                    keel::mem_zero(p_dst, b_inner * sizeof(f64));
+                    usize* __restrict c_dst = pc ? (pc + t * b_stride) : nullptr;
+                    if (c_dst) keel::mem_zero(c_dst, b_inner * sizeof(usize));
+
+                    const SrcT* __restrict o_base = src + o * n_slice * b_inner;
+                    if (!omit_nan) {
+                        if (b_inner <= 16u) {
+                            f64 a0[16] = {};
+                            f64 a1[16] = {};
+                            usize k = k0;
+                            for (; k + 1u < k1; k += 2u) {
+                                const SrcT* __restrict r0 = o_base + k * b_inner;
+                                const SrcT* __restrict r1 = r0 + b_inner;
+                                for (usize i = 0u; i < b_inner; ++i) {
+                                    a0[i] += as<f64>(r0[i]);
+                                    a1[i] += as<f64>(r1[i]);
+                                }
+                            }
+                            for (; k < k1; ++k) {
+                                const SrcT* __restrict r0 = o_base + k * b_inner;
+                                for (usize i = 0u; i < b_inner; ++i) a0[i] += as<f64>(r0[i]);
+                            }
+                            for (usize i = 0u; i < b_inner; ++i) p_dst[i] = a0[i] + a1[i];
+                        } else {
+                            for (usize k = k0; k < k1; ++k) {
+                                const SrcT* __restrict row = o_base + k * b_inner;
+                                for (usize i = 0u; i < b_inner; ++i) p_dst[i] += as<f64>(row[i]);
+                            }
+                        }
+                    } else {
+                        for (usize k = k0; k < k1; ++k) {
+                            const SrcT* __restrict row = o_base + k * b_inner;
+                            for (usize i = 0u; i < b_inner; ++i) {
+                                const SrcT v = row[i];
+                                if (!keel::is_nan(v)) {
+                                    p_dst[i] += as<f64>(v);
+                                    if (c_dst) ++c_dst[i];
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            max_workers);
+
+        for (usize o = 0u; o < o_outer; ++o) {
+            f64* __restrict out_ptr = dst + o * b_inner;
+            if (!omit_nan || !is_mean) {
+                for (usize i = 0u; i < b_inner; ++i) {
+                    f64 sum = 0.0;
+                    for (usize c = 0u; c < n_kchunks; ++c) {
+                        sum += ps[(o * n_kchunks + c) * b_stride + i];
+                    }
+                    out_ptr[i] = is_mean ? (sum / denom) : sum;
+                }
+            } else {
+                for (usize i = 0u; i < b_inner; ++i) {
+                    f64 sum = 0.0;
+                    usize cnt = 0u;
+                    for (usize c = 0u; c < n_kchunks; ++c) {
+                        const usize idx = (o * n_kchunks + c) * b_stride + i;
+                        sum += ps[idx];
+                        cnt += pc[idx];
+                    }
+                    out_ptr[i] = (cnt == 0u) ? kNaN : (sum / as<f64>(cnt));
+                }
+            }
+        }
+        return;
+    }
+#endif
+
+    const usize thresh = (total >= 65536u && n_tasks >= 2u && max_workers != 1u)
+                             ? usize{2}
+                             : (n_tasks + 1u);
+    detail::parallel_run(n_tasks, thresh,
+        [=](usize t0, usize t1) noexcept {
+            f64 acc_buf[kStrip];
+            usize cnt_buf[kStrip];
+            for (usize t = t0; t < t1; ++t) {
+                const usize o = t / n_strips;
+                const usize s = t % n_strips;
+                const usize b0 = s * kStrip;
+                const usize len = keel::min(kStrip, b_inner - b0);
+                keel::mem_zero(acc_buf, len * sizeof(f64));
+                const SrcT* o_base = src + o * n_slice * b_inner + b0;
+                f64* out_ptr = dst + o * b_inner + b0;
+
+                if (!omit_nan) {
+                    for (usize k = 0u; k < n_slice; ++k) {
+                        const SrcT* row = o_base + k * b_inner;
+                        for (usize i = 0u; i < len; ++i) {
+                            acc_buf[i] += as<f64>(row[i]);
+                        }
+                    }
+                    if (is_mean) {
+                        for (usize i = 0u; i < len; ++i) out_ptr[i] = acc_buf[i] / denom;
+                    } else {
+                        keel::copy_n(acc_buf, len, out_ptr);
+                    }
+                } else {
+                    if (is_mean) keel::mem_zero(cnt_buf, len * sizeof(usize));
+                    for (usize k = 0u; k < n_slice; ++k) {
+                        const SrcT* row = o_base + k * b_inner;
+                        for (usize i = 0u; i < len; ++i) {
+                            const SrcT v = row[i];
+                            if (!keel::is_nan(v)) {
+                                acc_buf[i] += as<f64>(v);
+                                if (is_mean) ++cnt_buf[i];
+                            }
+                        }
+                    }
+                    if (is_mean) {
+                        for (usize i = 0u; i < len; ++i) {
+                            out_ptr[i] = (cnt_buf[i] == 0u) ? kNaN : (acc_buf[i] / as<f64>(cnt_buf[i]));
+                        }
+                    } else {
+                        keel::copy_n(acc_buf, len, out_ptr);
+                    }
+                }
+            }
+        },
+        max_workers);
+}
+
 void reduce_sum_mean_bno_f64(const f64* src, usize b_inner, usize n_slice, usize o_outer,
                              bool is_mean, bool omit_nan, f64* dst, u32 max_workers) noexcept {
     if (b_inner == 0u || o_outer == 0u || dst == nullptr) return;
@@ -526,60 +807,7 @@ void reduce_sum_mean_bno_f64(const f64* src, usize b_inner, usize n_slice, usize
         return;
     }
 
-    constexpr usize kStrip = 128u;
-    const usize n_strips = (b_inner + kStrip - 1u) / kStrip;
-    const usize n_tasks = o_outer * n_strips;
-    const usize thresh = (total >= 65536u && n_tasks >= 2u && max_workers != 1u)
-                             ? usize{2}
-                             : (n_tasks + 1u);
-    detail::parallel_run(n_tasks, thresh,
-        [=](usize t0, usize t1) noexcept {
-            f64 acc_buf[kStrip];
-            usize cnt_buf[kStrip];
-            for (usize t = t0; t < t1; ++t) {
-                const usize o = t / n_strips;
-                const usize s = t % n_strips;
-                const usize b0 = s * kStrip;
-                const usize len = keel::min(kStrip, b_inner - b0);
-                keel::mem_zero(acc_buf, len * sizeof(f64));
-                const f64* o_base = src + o * n_slice * b_inner + b0;
-                f64* out_ptr = dst + o * b_inner + b0;
-
-                if (!omit_nan) {
-                    for (usize k = 0u; k < n_slice; ++k) {
-                        const f64* row = o_base + k * b_inner;
-                        for (usize i = 0u; i < len; ++i) {
-                            acc_buf[i] += row[i];
-                        }
-                    }
-                    if (is_mean) {
-                        for (usize i = 0u; i < len; ++i) out_ptr[i] = acc_buf[i] / denom;
-                    } else {
-                        keel::copy_n(acc_buf, len, out_ptr);
-                    }
-                } else {
-                    if (is_mean) keel::mem_zero(cnt_buf, len * sizeof(usize));
-                    for (usize k = 0u; k < n_slice; ++k) {
-                        const f64* row = o_base + k * b_inner;
-                        for (usize i = 0u; i < len; ++i) {
-                            const f64 v = row[i];
-                            if (!keel::is_nan(v)) {
-                                acc_buf[i] += v;
-                                if (is_mean) ++cnt_buf[i];
-                            }
-                        }
-                    }
-                    if (is_mean) {
-                        for (usize i = 0u; i < len; ++i) {
-                            out_ptr[i] = (cnt_buf[i] == 0u) ? kNaN : (acc_buf[i] / as<f64>(cnt_buf[i]));
-                        }
-                    } else {
-                        keel::copy_n(acc_buf, len, out_ptr);
-                    }
-                }
-            }
-        },
-        max_workers);
+    reduce_sum_mean_bno_inner_gt1<f64>(src, b_inner, n_slice, o_outer, is_mean, omit_nan, dst, max_workers);
 }
 
 void reduce_sum_mean_bno_f32_to_f64(const f32* src, usize b_inner, usize n_slice, usize o_outer,
@@ -625,60 +853,7 @@ void reduce_sum_mean_bno_f32_to_f64(const f32* src, usize b_inner, usize n_slice
         return;
     }
 
-    constexpr usize kStrip = 128u;
-    const usize n_strips = (b_inner + kStrip - 1u) / kStrip;
-    const usize n_tasks = o_outer * n_strips;
-    const usize thresh = (total >= 65536u && n_tasks >= 2u && max_workers != 1u)
-                             ? usize{2}
-                             : (n_tasks + 1u);
-    detail::parallel_run(n_tasks, thresh,
-        [=](usize t0, usize t1) noexcept {
-            f64 acc_buf[kStrip];
-            usize cnt_buf[kStrip];
-            for (usize t = t0; t < t1; ++t) {
-                const usize o = t / n_strips;
-                const usize s = t % n_strips;
-                const usize b0 = s * kStrip;
-                const usize len = keel::min(kStrip, b_inner - b0);
-                keel::mem_zero(acc_buf, len * sizeof(f64));
-                const f32* o_base = src + o * n_slice * b_inner + b0;
-                f64* out_ptr = dst + o * b_inner + b0;
-
-                if (!omit_nan) {
-                    for (usize k = 0u; k < n_slice; ++k) {
-                        const f32* row = o_base + k * b_inner;
-                        for (usize i = 0u; i < len; ++i) {
-                            acc_buf[i] += as<f64>(row[i]);
-                        }
-                    }
-                    if (is_mean) {
-                        for (usize i = 0u; i < len; ++i) out_ptr[i] = acc_buf[i] / denom;
-                    } else {
-                        keel::copy_n(acc_buf, len, out_ptr);
-                    }
-                } else {
-                    if (is_mean) keel::mem_zero(cnt_buf, len * sizeof(usize));
-                    for (usize k = 0u; k < n_slice; ++k) {
-                        const f32* row = o_base + k * b_inner;
-                        for (usize i = 0u; i < len; ++i) {
-                            const f32 v = row[i];
-                            if (!keel::is_nan(v)) {
-                                acc_buf[i] += as<f64>(v);
-                                if (is_mean) ++cnt_buf[i];
-                            }
-                        }
-                    }
-                    if (is_mean) {
-                        for (usize i = 0u; i < len; ++i) {
-                            out_ptr[i] = (cnt_buf[i] == 0u) ? kNaN : (acc_buf[i] / as<f64>(cnt_buf[i]));
-                        }
-                    } else {
-                        keel::copy_n(acc_buf, len, out_ptr);
-                    }
-                }
-            }
-        },
-        max_workers);
+    reduce_sum_mean_bno_inner_gt1<f32>(src, b_inner, n_slice, o_outer, is_mean, omit_nan, dst, max_workers);
 }
 
 void reduce_sum_mean_bno_u8_to_f64(const u8* src, usize b_inner, usize n_slice, usize o_outer,
