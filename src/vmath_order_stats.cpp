@@ -36,11 +36,18 @@ inline constexpr f64 decode_ord_f64(u64 k) noexcept {
     return keel::bit_cast<f64>(k ^ mask);
 }
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
 struct alignas(kCacheLineSize) SelectThreadHist {
     usize h[65536];
     u64 min_k;
     u64 max_k;
 };
+#if defined(_MSC_VER) && !defined(__clang__)
+#pragma warning(pop)
+#endif
 
 void select_rank_pair_from_hist0(
     const f64* src,
